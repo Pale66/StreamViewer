@@ -1,0 +1,68 @@
+# Build output
+/build/
+/build-*/
+/out/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+compile_commands.json
+Testing/
+*.ninja
+.ninja_*
+
+# Compiled objects and binaries
+*.obj
+*.o
+*.lib
+*.exp
+*.pdb
+*.ilk
+*.idb
+*.res
+*.dll
+*.exe
+*.app
+*.pch
+
+# Qt / CMake generated sources
+moc_*.cpp
+qrc_*.cpp
+ui_*.h
+*.moc
+*_autogen/
+
+# Third-party binaries are fetched, not committed.
+# Pinned versions stay in the repository.
+/third_party/*
+!/third_party/versions.cmake
+!/third_party/README.md
+
+# Local runtime state
+/config.ini
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+/logs/
+*.log
+
+# IDE and editor files
+.vs/
+.vscode/
+.idea/
+*.sln
+*.vcxproj
+*.vcxproj.*
+*.user
+*.user.*
+CMakeUserPresets.json
+
+# OS artifacts
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Local scratch space
+/tmp/
+/.cache/
