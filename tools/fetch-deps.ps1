@@ -11,6 +11,7 @@
       third_party/qt/current                 junction to the pinned Qt kit
       third_party/libmpv                     headers, libmpv-2.dll, libmpv.lib
       third_party/ffmpeg/bin/ffmpeg.exe      preview frame capture
+      third_party/sqlite                     SQLite amalgamation
       third_party/bin/yt-dlp.exe             stream extraction
       third_party/.stamp                     record of what was installed
 
@@ -23,7 +24,7 @@
     Skip the Qt download (useful when only the small binaries are needed).
 
 .PARAMETER SkipBinaries
-    Skip libmpv, ffmpeg and yt-dlp.
+    Skip libmpv, ffmpeg, yt-dlp and SQLite.
 
 .EXAMPLE
     pwsh -File tools/fetch-deps.ps1
@@ -44,7 +45,6 @@ $ThirdParty = Join-Path $RepoRoot 'third_party'
 $VersionsPath = Join-Path $ThirdParty 'versions.json'
 $StampPath = Join-Path $ThirdParty '.stamp'
 $CacheDir = Join-Path $ThirdParty 'cache'
-$VenvDir = Join-Path $ThirdParty '.venv'
 $QtRoot = Join-Path $ThirdParty 'qt'
 $LibmpvDir = Join-Path $ThirdParty 'libmpv'
 $FfmpegDir = Join-Path $ThirdParty 'ffmpeg'
@@ -63,6 +63,19 @@ function Get-Sha256([string]$Path) {
     return (Get-FileHash -Algorithm SHA256 -Path $Path).Hash.ToLowerInvariant()
 }
 
+function Get-FileFromUrl([string]$Url, [string]$Destination) {
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        try {
+            Write-Step "downloading $Url (attempt $attempt)"
+            Invoke-WebRequest -Uri $Url -OutFile $Destination -UseBasicParsing
+            return
+        } catch {
+            if ($attempt -eq 3) { throw }
+            Start-Sleep -Seconds (5 * $attempt)
+        }
+    }
+}
+
 function Get-PinnedDownload([string]$Url, [string]$Destination, [string]$ExpectedSha256) {
     if ((Test-Path $Destination) -and -not $Force) {
         if ((Get-Sha256 $Destination) -eq $ExpectedSha256) {
@@ -73,16 +86,7 @@ function Get-PinnedDownload([string]$Url, [string]$Destination, [string]$Expecte
         Remove-Item $Destination -Force
     }
 
-    for ($attempt = 1; $attempt -le 3; $attempt++) {
-        try {
-            Write-Step "downloading $Url (attempt $attempt)"
-            Invoke-WebRequest -Uri $Url -OutFile $Destination -UseBasicParsing
-            break
-        } catch {
-            if ($attempt -eq 3) { throw }
-            Start-Sleep -Seconds (5 * $attempt)
-        }
-    }
+    Get-FileFromUrl $Url $Destination
 
     $actual = Get-Sha256 $Destination
     if ($actual -ne $ExpectedSha256) {
@@ -91,30 +95,8 @@ function Get-PinnedDownload([string]$Url, [string]$Destination, [string]$Expecte
     }
 }
 
-function Get-VenvPython {
-    $venvPython = Join-Path $VenvDir 'Scripts\python.exe'
-    if (-not (Test-Path $venvPython)) {
-        $python = Get-Command python -ErrorAction SilentlyContinue
-        if (-not $python) {
-            throw 'python was not found in PATH. Install Python 3.11+ to bootstrap aqtinstall, or install Qt manually and pass -SkipQt.'
-        }
-        Write-Step "creating virtual environment at $VenvDir"
-        & $python.Source -m venv $VenvDir
-        if ($LASTEXITCODE -ne 0) { throw 'Failed to create the Python virtual environment.' }
-    }
-    return $venvPython
-}
-
-function Install-PythonTools {
-    $venvPython = Get-VenvPython
-    Write-Step 'installing aqtinstall and py7zr into the local virtual environment'
-    & $venvPython -m pip install --disable-pip-version-check --quiet "aqtinstall==$($script:Versions.qt.aqtinstall)" py7zr
-    if ($LASTEXITCODE -ne 0) { throw 'pip install failed.' }
-    return $venvPython
-}
-
-function Expand-SevenZip([string]$Archive, [string]$Destination) {
-    if (Test-Path $Destination) { Remove-Item $Destination -Recurse -Force }
+function Expand-SevenZip([string]$Archive, [string]$Destination, [switch]$KeepDestination) {
+    if ((Test-Path $Destination) -and -not $KeepDestination) { Remove-Item $Destination -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $Destination | Out-Null
     & $script:SevenZipExe x $Archive "-o$Destination" -y | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Failed to extract $Archive." }
@@ -137,7 +119,7 @@ function Find-MsvcTool([string]$ToolName) {
     )
     foreach ($root in $roots) {
         if (-not (Test-Path $root)) { continue }
-        $hit = Get-ChildItem $root -Filter $ToolName -Recurse -Depth 7 -ErrorAction SilentlyContinue |
+        $hit = Get-ChildItem $root -Filter $ToolName -Recurse -Depth 10 -ErrorAction SilentlyContinue |
             Where-Object { $_.FullName -match 'Hostx64\\x64\\' } |
             Select-Object -First 1
         if ($hit) { return $hit.FullName }
@@ -189,6 +171,81 @@ function Set-QtCurrentJunction([string]$Link, [string]$Target) {
     New-Item -ItemType Junction -Path $Link -Target $Target | Out-Null
 }
 
+function Get-QtRepoUrl {
+    $qt = $script:Versions.qt
+    return "https://download.qt.io/online/qtsdkrepository/$($qt.host)_x86/$($qt.target)/$($qt.repoFolder)/$($qt.archFolder)/"
+}
+
+function Get-QtArchive([string]$RepoUrl, [string]$PackageName, [string]$PackageVersion, [string]$ArchiveName) {
+    # Qt publishes every archive under <packageVersion><archiveName>, with a
+    # sibling .sha1 file. Verify against that checksum before extracting.
+    $fileName = "$PackageVersion$ArchiveName"
+    $destination = Join-Path $CacheDir $fileName
+    $sha1Path = "$destination.sha1"
+
+    if ((Test-Path $destination) -and -not $Force) {
+        Write-Step "cached $fileName"
+    } else {
+        Get-FileFromUrl "$RepoUrl$PackageName/$fileName" $destination
+    }
+
+    Get-FileFromUrl "$RepoUrl$PackageName/$fileName.sha1" $sha1Path
+    $expected = (Get-Content $sha1Path -Raw).Trim().ToLowerInvariant()
+    $actual = (Get-FileHash -Algorithm SHA1 -Path $destination).Hash.ToLowerInvariant()
+    if ($actual -ne $expected) {
+        Remove-Item $destination -Force
+        throw "SHA1 mismatch for $fileName`n  expected: $expected`n  actual:   $actual"
+    }
+
+    return $destination
+}
+
+function Install-Qt {
+    $qt = $script:Versions.qt
+    $qtKit = Join-Path $QtRoot (Join-Path $qt.version $qt.archDir)
+    $qtMarker = Join-Path $qtKit 'bin\qmake.exe'
+    $qtConfig = Join-Path $qtKit 'lib\cmake\Qt6\Qt6Config.cmake'
+
+    if ((Test-Path $qtMarker) -and (Test-Path $qtConfig) -and -not $Force) {
+        Write-Step "Qt $($qt.version) $($qt.archDir): already installed"
+        return $qtKit
+    }
+
+    $repoUrl = Get-QtRepoUrl
+    $metadataPath = Join-Path $CacheDir 'qt-Updates.xml'
+    Write-Step 'reading Qt package metadata'
+    Get-FileFromUrl ($repoUrl + 'Updates.xml') $metadataPath
+
+    [xml]$metadata = Get-Content $metadataPath -Raw
+    $package = @($metadata.Updates.PackageUpdate) | Where-Object { $_.Name -eq $qt.package }
+    if (-not $package) {
+        throw "Package $($qt.package) was not found in $($repoUrl)Updates.xml. Qt changed the repository layout; update tools/fetch-deps.ps1."
+    }
+    if ($package.Version -ne $qt.packageVersion) {
+        throw "Qt package version is $($package.Version), but third_party/versions.json pins $($qt.packageVersion). Update the pin deliberately and re-run."
+    }
+
+    $archives = @($package.DownloadableArchives -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if ($archives.Count -eq 0) {
+        throw "Package $($qt.package) lists no downloadable archives."
+    }
+
+    if (Test-Path $qtKit) { Remove-Item $qtKit -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $qtKit | Out-Null
+
+    foreach ($archiveName in $archives) {
+        $archivePath = Get-QtArchive $repoUrl $qt.package $qt.packageVersion $archiveName
+        Write-Step "extracting $archiveName"
+        Expand-SevenZip $archivePath $qtKit -KeepDestination
+    }
+
+    if (-not (Test-Path $qtMarker) -or -not (Test-Path $qtConfig)) {
+        throw "Qt was extracted to $qtKit, but bin\qmake.exe or lib\cmake\Qt6\Qt6Config.cmake is missing. The archive layout changed; update tools/fetch-deps.ps1."
+    }
+
+    return $qtKit
+}
+
 if (-not (Test-Path $VersionsPath)) {
     throw "Missing $VersionsPath."
 }
@@ -196,24 +253,20 @@ if (-not (Test-Path $VersionsPath)) {
 $script:Versions = Get-Content $VersionsPath -Raw | ConvertFrom-Json
 New-Item -ItemType Directory -Force -Path $ThirdParty, $CacheDir, $BinDir | Out-Null
 
+# 7-Zip extraction. The published Qt, mpv and ffmpeg archives use compression
+# filters that Expand-Archive cannot read, so everything goes through the
+# pinned standalone 7zr.exe.
+if (-not $SkipQt -or -not $SkipBinaries) {
+    $sevenZip = $script:Versions.sevenzip
+    $script:SevenZipExe = Join-Path $CacheDir $sevenZip.archive
+    Get-PinnedDownload $sevenZip.url $script:SevenZipExe $sevenZip.sha256
+}
+
 # ---------------------------------------------------------------- Qt
 if ($SkipQt) {
     Write-Step 'Qt: skipped'
 } else {
-    $qt = $script:Versions.qt
-    $qtKit = Join-Path $QtRoot (Join-Path $qt.version $qt.arch)
-    $qtMarker = Join-Path $qtKit 'bin\qmake.exe'
-
-    if ((Test-Path $qtMarker) -and -not $Force) {
-        Write-Step "Qt $($qt.version) $($qt.arch): already installed"
-    } else {
-        $venvPython = Install-PythonTools
-        Write-Step "installing Qt $($qt.version) $($qt.arch)"
-        & $venvPython -m aqt install-qt $qt.host $qt.target $qt.version $qt.arch -O $QtRoot
-        if ($LASTEXITCODE -ne 0) { throw "aqt failed to install Qt $($qt.version) $($qt.arch)." }
-        if (-not (Test-Path $qtMarker)) { throw "Qt installation finished but $qtMarker is missing." }
-    }
-
+    $qtKit = Install-Qt
     Set-QtCurrentJunction (Join-Path $QtRoot 'current') $qtKit
 }
 
@@ -221,14 +274,6 @@ if ($SkipQt) {
 if ($SkipBinaries) {
     Write-Step 'libmpv, ffmpeg, yt-dlp, sqlite: skipped'
 } else {
-    $venvPython = Install-PythonTools
-
-    # py7zr cannot read every compression filter used by the published mpv and
-    # ffmpeg archives, so extraction goes through the standalone 7zr.exe.
-    $sevenZip = $script:Versions.sevenzip
-    $script:SevenZipExe = Join-Path $CacheDir $sevenZip.archive
-    Get-PinnedDownload $sevenZip.url $script:SevenZipExe $sevenZip.sha256
-
     # libmpv
     $mpv = $script:Versions.libmpv
     $mpvArchive = Join-Path $CacheDir $mpv.archive

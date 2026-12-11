@@ -1,11 +1,15 @@
 {
-  "$comment": "Pinned third-party versions. Update a pin together with its sha256, then re-run tools/fetch-deps.ps1 -Force.",
+  "$comment": "Pinned third-party versions. Update a pin together with its checksum, then re-run tools/fetch-deps.ps1 -Force. Qt archives are verified against the .sha1 files published next to them; the other archives use the sha256 values below.",
   "qt": {
     "version": "6.12.1",
     "host": "windows",
     "target": "desktop",
     "arch": "win64_msvc2022_64",
-    "aqtinstall": "3.3.0"
+    "archDir": "msvc2022_64",
+    "repoFolder": "qt6_6121",
+    "archFolder": "qt6_6121_msvc2022_64",
+    "package": "qt.qt6.6121.win64_msvc2022_64",
+    "packageVersion": "6.12.1-0-202611180427"
   },
   "libmpv": {
     "version": "20261210",
