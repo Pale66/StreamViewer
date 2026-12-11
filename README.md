@@ -8,7 +8,7 @@ Project rules, architecture, and the agreed v1 scope live in [AGENTS.md](AGENTS.
 
 ## Status
 
-The project is at the specification stage. The requirements below describe the toolchain the application is designed against and are the reference for setting up a build environment.
+The project is at the specification and tooling stage: the dependency bootstrap, CMake presets, and packaging scripts exist; the application skeleton does not yet.
 
 ## Runtime requirements
 
@@ -26,68 +26,86 @@ Everything the application needs is placed next to the executable as a portable 
 
 ### Operating system
 
-- Windows 10 (21H2 or newer) or Windows 11, x64.
-- Windows 10 SDK 10.0.19041 or newer.
+- Windows 10 (1809 or newer) or Windows 11, x64.
+- Windows 10 SDK 10.0.26100 (already present on typical developer machines).
 
 ### Toolchain
 
-- Visual Studio 2022 (17.x) with the "Desktop development with C++" workload.
-  - MSVC v143 compiler, C++20 support.
-  - CMake and Ninja bundled with the workload are sufficient.
-- CMake 3.27 or newer.
-- Git 2.40 or newer.
-- PowerShell 5.1 or newer (used by dependency and packaging scripts).
+- Visual Studio 2022 Build Tools 17.14 or newer, with the "Desktop development with C++" workload (MSVC v143).
+  - Installed by `tools/setup-machine.ps1` via winget.
+  - MSVC 2022 is used deliberately: the official Qt binaries are built with it.
+- CMake 3.27 or newer and Ninja.
+- Git 2.40 or newer for fetching the sources.
+- PowerShell 7 for the scripts in `tools/`.
+- Python 3.11 or newer, used only to bootstrap `aqtinstall`. Python is not needed to build, package, or run the application.
 
-### Qt
+### Third-party dependencies
 
-- Qt 6.8 LTS or newer 6.x, built for MSVC 2022 x64.
-- Required modules: `Core`, `Gui`, `Widgets`, `Network`, `Sql`, `Test`.
-- The exact version is pinned in `third_party/versions.cmake`.
-- Qt is linked dynamically and deployed with `windeployqt`; a static Qt build is not required.
+All of them are pinned in [third_party/versions.json](third_party/versions.json) and downloaded by `tools/fetch-deps.ps1`. Nothing is installed system-wide.
 
-### libmpv
+| Dependency | Version | Purpose |
+| --- | --- | --- |
+| Qt | 6.12.1, `win64_msvc2022_64` | Widgets UI, network, SQL, test framework |
+| libmpv | shinchiro build `20261210` | playback through the render API |
+| ffmpeg | shinchiro build `20261210` | single-frame preview capture |
+| yt-dlp | `2026.12.06`, standalone `.exe` | channel status and stream extraction |
+| SQLite | 3.55.0 amalgamation | local channel storage, compiled into the application |
 
-- An MSVC-compatible prebuilt libmpv distribution, including:
-  - headers `mpv/client.h`, `mpv/render.h`, `mpv/render_gl.h`;
-  - the import library and the runtime DLL.
-- Playback uses the render API, not native window embedding.
-- The version is pinned in `third_party/versions.cmake`.
+`third_party/versions.json` is the single source of truth for these versions; do not pin them anywhere else.
 
-### External binaries
-
-- `yt-dlp.exe` — standalone binary, not the Python script.
-- `ffmpeg.exe` — used only for single-frame preview capture.
-
-Both are downloaded by `scripts/fetch_third_party.ps1` into `third_party/` and are never committed to Git.
-
-### Libraries compiled into the application
-
-- SQLite 3.x amalgamation (`sqlite3.c` / `sqlite3.h`), compiled into the application so persistence needs no external plugin or DLL.
-- The C runtime is linked statically (`/MT`), or the required redistributable DLLs are bundled explicitly.
+Note: Qt 6.12 is the last Qt release line that supports Windows 10.
 
 ## Getting the dependencies
 
 ```powershell
-pwsh -File scripts/fetch_third_party.ps1
+# once per machine, elevated: installs MSVC 2022 Build Tools via winget
+pwsh -File tools/setup-machine.ps1
+
+# per checkout: downloads Qt, libmpv, ffmpeg and yt-dlp into third_party/
+pwsh -File tools/fetch-deps.ps1
 ```
 
-The script downloads the pinned versions into `third_party/` and verifies their checksums. Override the Qt location by setting `CMAKE_PREFIX_PATH` to your Qt MSVC 2022 x64 kit.
+`fetch-deps.ps1` is idempotent: it reuses cached archives and installed folders. Use `-Force` to re-download, `-SkipQt` or `-SkipBinaries` to fetch only part of the set.
+
+It produces:
+
+```
+third_party/
+  qt/6.12.1/msvc2022_64/   Qt kit
+  qt/current               junction to the kit above
+  libmpv/                  include/mpv/*.h, libmpv-2.dll, generated libmpv.lib
+  ffmpeg/bin/ffmpeg.exe
+  sqlite/                  sqlite3.c, sqlite3.h
+  bin/yt-dlp.exe
+  cache/                   verified archives and 7zr.exe
+  .stamp                   what was installed and when
+```
+
+`libmpv.lib` is generated from the DLL exports with `dumpbin`/`lib`, because the mpv-dev package ships a MinGW import library only. Extraction uses the pinned standalone `7zr.exe`: `py7zr` cannot read every filter used by the published mpv and ffmpeg archives.
 
 ## Build
 
 ```powershell
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="C:/Qt/6.8.0/msvc2022_64"
-cmake --build build --config Release
-ctest --test-dir build --output-on-failure
+pwsh -File tools/build.ps1
 ```
+
+The script wraps the CMake presets:
+
+```powershell
+cmake --preset dev
+cmake --build --preset dev-release
+ctest --preset dev-release
+```
+
+The `dev` preset uses the Visual Studio 2022 generator and resolves Qt and libmpv from `third_party/`, so no system Qt or system mpv is used. Use `-Configuration Debug` for a debug build.
 
 ## Package
 
 ```powershell
-cmake --build build --target package
+pwsh -File tools/package.ps1
 ```
 
-The packaging target collects the executable, Qt runtime files via `windeployqt`, libmpv, `yt-dlp.exe`, and `ffmpeg.exe` into a portable folder. The result must be verified on a clean Windows VM before it is considered done.
+The script copies the executable into `dist/StreamViewer-Release/`, runs `windeployqt --compiler-runtime`, and bundles `libmpv-2.dll`, `ffmpeg.exe`, and `yt-dlp.exe`. It warns if `vcruntime140.dll`, `vcruntime140_1.dll`, or `msvcp140.dll` are missing, because the package would then fail on a clean machine. The result must be verified on a clean Windows VM before a milestone is considered done.
 
 ## Configuration
 
@@ -97,3 +115,4 @@ The application is configured through `config.ini` next to the executable, creat
 
 - Online status and stream extraction depend on `yt-dlp` and on platform behavior that changes without notice; failures are expected and must be handled as recoverable states.
 - Some streams are unavailable due to geo restrictions, age gates, or subscriber-only access. Optional cookies can be supplied through `config.ini`; there is no authentication UI and no OAuth.
+- Windows 10 support is tied to the Qt 6.12 line.

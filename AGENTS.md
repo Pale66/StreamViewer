@@ -27,6 +27,7 @@ These decisions are settled for the first version. Do not re-litigate them while
 | Pane count | No hard limit in v1. |
 | Audio | All panes play audio simultaneously; volume and mute are independent per pane. |
 | Audio focus / solo | Out of scope. |
+| Toolchain | Visual Studio 2022 Build Tools 17.x with MSVC v143; Qt 6.12.1 `win64_msvc2022_64`. |
 | Settings | No settings dialog. A `config.ini` file with documented defaults is enough. |
 | Tests | Qt Test. |
 | UI language | English. |
@@ -47,14 +48,31 @@ These decisions are settled for the first version. Do not re-litigate them while
 ## Technology decisions
 
 - Language: C++ (C++20).
-- GUI: Qt 6 Widgets.
-- Build system: CMake.
+- Toolchain: Visual Studio 2022 Build Tools 17.x, MSVC v143, Windows SDK 10.0.26100.
+- GUI: Qt 6.12 Widgets, pinned to 6.12.1 `win64_msvc2022_64`.
+- Build system: CMake (presets) + Ninja or the Visual Studio generator.
 - Video playback: libmpv, using its render API (`mpv_render_context`) rather than native window embedding.
 - Stream URL and metadata extraction: `yt-dlp`.
 - Frame capture for preview fallback: bundled `ffmpeg`.
 - Local persistence: SQLite.
 - Initial target: Windows 10/11, x64.
-- The exact Qt version and the way libmpv binaries are obtained are decided together with the build environment. Until then, target the current Qt 6 LTS and a prebuilt libmpv distribution for MSVC; record the choice in this file.
+
+Why MSVC 2022 despite Qt 6.12 also supporting MSVC 2026: the official Qt binaries are built with MSVC 2022, so compiling with the same toolset keeps the combination exactly as tested by Qt. Revisit this if Qt starts shipping MSVC 2026 builds.
+
+Note that Qt 6.12 is the last Qt release line that supports Windows 10. Upgrading Qt beyond it means dropping Windows 10 support and must be an explicit decision.
+
+## Build environment and dependencies
+
+Nothing is installed system-wide except the MSVC toolchain. Everything else lives in the git-ignored `third_party/` folder.
+
+- `third_party/versions.json` — committed pins (Qt, libmpv, ffmpeg, yt-dlp, SQLite, 7-Zip extractor) with SHA-256 for each archive. This is the single source of truth for versions.
+- `tools/setup-machine.ps1` — installs or verifies Visual Studio 2022 Build Tools via winget. The only system-level change.
+- `tools/fetch-deps.ps1` — creates a local Python venv, installs Qt with `aqtinstall` into `third_party/qt/<version>/<arch>` (exposed as the stable junction `third_party/qt/current`), downloads and verifies the pinned binaries, and generates the MSVC import library `libmpv.lib` from the libmpv DLL exports (the package ships a MinGW import library only). Extraction uses the pinned standalone `7zr.exe`, because `py7zr` cannot read every filter used by the published archives.
+- `tools/build.ps1` — configure, build and test via CMake presets.
+- `tools/package.ps1` — assemble the portable folder in `dist/`.
+- `CMakePresets.json` — the `dev` configure preset points at `third_party/qt/current` and `third_party/libmpv`, so no system Qt or system mpv is ever used.
+
+Never hard-code a toolchain path in CMake or in the source. Paths come from the presets and from `third_party/`.
 
 ## Distribution and packaging
 
@@ -65,7 +83,8 @@ The shipped artifact must run on a clean Windows 10/11 machine with nothing prei
 - Ship libmpv as a DLL next to the executable. Do not rely on a system-wide mpv installation.
 - Ship `yt-dlp.exe` as a standalone binary. Never ship the `.py` script and never require a Python interpreter.
 - Ship `ffmpeg.exe` (and any required companion libraries) inside the package. Never resolve it through `PATH`.
-- Link the application against a statically linked C runtime (`/MT`) or bundle the required redistributable DLLs explicitly. Assume no redistributable is present.
+- Build with the dynamic CRT (`/MD`) and bundle `vcruntime140.dll`, `vcruntime140_1.dll`, and `msvcp140.dll` in the package. Do not use `/MT`: the Qt DLLs are built against the dynamic CRT, and mixing runtimes across the DLL boundary is a known source of heap corruption.
+- All third-party artifacts come from `third_party/` and are produced by `tools/fetch-deps.ps1` from the pins in `third_party/versions.json`. Do not download dependencies by hand or copy them in from a local installation.
 - Resolve all third-party binary paths relative to the application executable, never from `PATH` or registry.
 - Validate the package by running it on a clean Windows VM before calling a milestone done.
 - Packaging is a continuous requirement, not a final step: keep the packaged folder buildable at every milestone.
@@ -282,7 +301,7 @@ Persistence:
 
 ## Initial implementation milestones
 
-1. Application shell: Qt 6 Widgets + CMake, `config.ini` loading, logging, and a packaged portable folder build (with deployment step) that starts on a clean machine.
+1. Application shell and build tooling: Qt 6 Widgets + CMake presets, `tools/setup-machine.ps1` and `tools/fetch-deps.ps1` producing a reproducible `third_party/`, `config.ini` loading, logging, and a packaged portable folder that starts on a clean machine.
 2. libmpv spike: prove that two independent libmpv render contexts can be displayed in one Qt window, and that hiding the view stops rendering while audio keeps playing and rendering resumes without a playback restart.
 3. Custom split-tree layout with per-pane play, stop, quality, disconnect, volume, and mute controls.
 4. View independence: verify streams keep playing with audio while the channel browser is shown.
@@ -380,7 +399,7 @@ You do not need permission to commit or to undo your own work. Do it deliberatel
 ### Repository hygiene
 
 - `.gitignore` must exclude at least: build directories, `third_party/`, `config.ini`, `*.db`, `logs/`, and IDE/OS artifacts.
-- Do not commit third-party binaries (`yt-dlp.exe`, `ffmpeg.exe`, libmpv DLLs) into Git. Provide `scripts/fetch_third_party.ps1` that downloads pinned versions into `third_party/`, and record the pinned versions in a committed file (`third_party/versions.cmake` or `docs/third_party.md`).
+- Do not commit third-party binaries (`yt-dlp.exe`, `ffmpeg.exe`, libmpv DLLs) into Git. `tools/fetch-deps.ps1` downloads pinned versions into `third_party/`; the pins and their SHA-256 hashes are committed in `third_party/versions.json`.
 - Do not commit cookies files, tokens, credentials, or the local database.
 - Local commits and rollbacks of your own work are autonomous (see above). Pushing, force-pushing, amending pushed commits, rewriting shared history, and changing remotes require an explicit request.
 
