@@ -2,6 +2,7 @@
 /build/
 /build-*/
 /out/
+/dist/
 CMakeFiles/
 CMakeCache.txt
 cmake_install.cmake
@@ -35,7 +36,7 @@ ui_*.h
 # Third-party binaries are fetched, not committed.
 # Pinned versions stay in the repository.
 /third_party/*
-!/third_party/versions.cmake
+!/third_party/versions.json
 !/third_party/README.md
 
 # Local runtime state
