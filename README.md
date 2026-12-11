@@ -37,7 +37,8 @@ Everything the application needs is placed next to the executable as a portable 
 - CMake 3.27 or newer and Ninja.
 - Git 2.40 or newer for fetching the sources.
 - PowerShell 7 for the scripts in `tools/`.
-- Python 3.11 or newer, used only to bootstrap `aqtinstall`. Python is not needed to build, package, or run the application.
+
+No Python, Qt installer, or package manager is needed for the dependencies: `tools/fetch-deps.ps1` downloads the pinned archives directly.
 
 ### Third-party dependencies
 
@@ -81,7 +82,9 @@ third_party/
   .stamp                   what was installed and when
 ```
 
-`libmpv.lib` is generated from the DLL exports with `dumpbin`/`lib`, because the mpv-dev package ships a MinGW import library only. Extraction uses the pinned standalone `7zr.exe`: `py7zr` cannot read every filter used by the published mpv and ffmpeg archives.
+`libmpv.lib` is generated from the DLL exports with `dumpbin`/`lib`, because the mpv-dev package ships a MinGW import library only. Extraction uses the pinned standalone `7zr.exe`: `Expand-Archive` cannot read the compression filters used by the published Qt, mpv and ffmpeg archives.
+
+The Qt kit is downloaded straight from the Qt online repository. `tools/fetch-deps.ps1` reads the repository's `Updates.xml`, refuses any package version other than the one pinned in `third_party/versions.json`, and verifies every archive against the `.sha1` file published next to it. This avoids depending on `aqtinstall`, which does not understand the current Qt repository layout.
 
 ## Build
 
