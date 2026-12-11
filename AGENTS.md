@@ -65,7 +65,7 @@ Note that Qt 6.12 is the last Qt release line that supports Windows 10. Upgradin
 
 Nothing is installed system-wide except the MSVC toolchain. Everything else lives in the git-ignored `third_party/` folder.
 
-- `third_party/versions.json` — committed pins (Qt, libmpv, ffmpeg, yt-dlp, SQLite, 7-Zip extractor) with SHA-256 for each archive. This is the single source of truth for versions.
+- `third_party/versions.json` — committed pins (Qt, libmpv, ffmpeg, yt-dlp, SQLite, 7-Zip extractor). Non-Qt archives also carry a SHA-256; Qt archives are verified against the `.sha1` files published next to them. This is the single source of truth for versions.
 - `tools/setup-machine.ps1` — installs or verifies Visual Studio 2022 Build Tools via winget. The only system-level change.
 - `tools/fetch-deps.ps1` — downloads Qt directly from the Qt online repository into `third_party/qt/<version>/<archDir>` (exposed as the stable junction `third_party/qt/current`), verifies each archive against the `.sha1` published next to it, downloads and verifies the other pinned binaries, and generates the MSVC import library `libmpv.lib` from the libmpv DLL exports (the package ships a MinGW import library only). Extraction uses the pinned standalone `7zr.exe`, because `Expand-Archive` cannot read every filter used by the published archives. `aqtinstall` is deliberately not used: it does not understand the current Qt repository layout.
 - `tools/build.ps1` — configure, build and test via CMake presets.
