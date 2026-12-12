@@ -58,7 +58,7 @@ void MultiViewPage::addPaneForSession(const QString& sessionId)
         return;
     }
 
-    auto* pane = new PaneWidget(sessionId, m_manager);
+    auto* pane = new PaneWidget(sessionId, m_manager, m_layout);
     connect(pane, &PaneWidget::activated, this, [this](const QString& id) {
         m_layout->setActiveSession(id);
         m_manager.activate(id);
