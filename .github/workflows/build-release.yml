@@ -1,0 +1,107 @@
+name: Build and release
+
+# Every push to master produces a portable package and publishes it as a GitHub
+# release tagged with the short commit ID of the pushed commit.
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+# Releases are serialized per ref so two pushes cannot race on the same tag.
+concurrency:
+  group: build-release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  CONFIGURATION: Release
+
+jobs:
+  build:
+    name: Build, test, package and release
+    # windows-2022 is pinned on purpose: CMakePresets.json asks for the
+    # "Visual Studio 17 2022" generator, which newer runner images may drop.
+    runs-on: windows-2022
+    timeout-minutes: 90
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      # Only the archives are cached. fetch-deps.ps1 verifies every cached file
+      # against its pinned hash, so a stale entry is re-downloaded instead of used.
+      - name: Cache pinned dependency archives
+        uses: actions/cache@v4
+        with:
+          path: third_party/cache
+          key: third-party-${{ runner.os }}-${{ hashFiles('third_party/versions.json', 'tools/fetch-deps.ps1') }}
+          restore-keys: |
+            third-party-${{ runner.os }}-
+
+      - name: Fetch dependencies
+        shell: pwsh
+        run: ./tools/fetch-deps.ps1
+
+      - name: Build and run tests
+        shell: pwsh
+        run: ./tools/build.ps1 -Configuration $env:CONFIGURATION
+
+      - name: Assemble the portable package
+        shell: pwsh
+        run: ./tools/package.ps1 -Configuration $env:CONFIGURATION
+
+      - name: Zip the package
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_SHA.Substring(0, 7)
+          $zip = Join-Path $env:RUNNER_TEMP "StreamViewer-$tag.zip"
+          # bsdtar is part of Windows and picks the archive format from the
+          # extension; Compress-Archive is far slower on a package of this size.
+          tar.exe -a -cf $zip -C dist "StreamViewer-$($env:CONFIGURATION)"
+          if ($LASTEXITCODE -ne 0) { throw 'Creating the package archive failed.' }
+
+          "RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "RELEASE_ZIP=$zip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Publish the GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # gh writes "release not found" to stderr for the normal not-yet-created
+          # case, which would abort a Stop-preferenced script.
+          $ErrorActionPreference = 'Continue'
+
+          $tag = $env:RELEASE_TAG
+          $zip = $env:RELEASE_ZIP
+          $sha = $env:GITHUB_SHA
+          $subject = (git log -1 --pretty=%s).Trim()
+
+          $notes = @"
+          Automated build of commit ``$tag``.
+
+          - Commit: ``$sha`` - $subject
+          - Branch: ``$env:GITHUB_REF_NAME``
+          - Workflow run: $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID
+
+          The asset is the portable folder: extract it and run ``StreamViewer.exe``.
+          Nothing has to be installed on the target machine.
+          "@
+
+          gh release view $tag --json tagName 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            # Same commit pushed again (re-run or re-push): refresh the assets.
+            gh release upload $tag $zip --clobber
+            if ($LASTEXITCODE -ne 0) { throw "Uploading assets to release $tag failed." }
+            gh release edit $tag --notes $notes
+            if ($LASTEXITCODE -ne 0) { throw "Updating release $tag failed." }
+          }
+          else {
+            gh release create $tag $zip --target $sha --title "StreamViewer $tag" --notes $notes
+            if ($LASTEXITCODE -ne 0) { throw "Creating release $tag failed." }
+          }
