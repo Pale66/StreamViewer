@@ -2,6 +2,7 @@
 
 #include <QDateTime>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QTest>
 
@@ -32,6 +33,7 @@ private slots:
     void findQualityMatchesCaseInsensitively();
     void mapsQualityToSelector();
     void mapsQualityIdToSelector();
+    void pagePlaybackUsesResolvedVideoPage();
     void stalenessUsesExtractionTime();
 };
 
@@ -138,6 +140,31 @@ void QualityTest::mapsQualityIdToSelector()
     const QString low = formatSelectorForQualityId(QStringLiteral("480p"));
     QVERIFY(low.contains(QStringLiteral("height=480")));
     QVERIFY(low.contains(QStringLiteral("fps<45")));
+}
+
+void QualityTest::pagePlaybackUsesResolvedVideoPage()
+{
+    QJsonObject root;
+    root.insert(QStringLiteral("is_live"), true);
+    root.insert(QStringLiteral("webpage_url"), QStringLiteral("https://www.youtube.com/watch?v=live123"));
+    root.insert(QStringLiteral("url"), QStringLiteral("https://example/direct"));
+    root.insert(QStringLiteral("formats"), QJsonArray {format(1080, 60.0, 6000)});
+
+    const StreamParseResult resolved = parseYtdlpJson(
+        QJsonDocument(root).toJson(), QStringLiteral("https://www.youtube.com/@channel/live"), true,
+        QStringLiteral("best"));
+    QVERIFY2(resolved.ok, qPrintable(resolved.error));
+    QCOMPARE(resolved.stream.playbackUrl, QStringLiteral("https://www.youtube.com/watch?v=live123"));
+    QVERIFY(resolved.stream.useMpvYtdl);
+
+    // Without webpage_url the requested target URL is the best page fallback.
+    root.remove(QStringLiteral("webpage_url"));
+    const StreamParseResult fallback = parseYtdlpJson(
+        QJsonDocument(root).toJson(), QStringLiteral("https://www.youtube.com/@channel/live"), true,
+        QStringLiteral("best"));
+    QVERIFY2(fallback.ok, qPrintable(fallback.error));
+    QCOMPARE(fallback.stream.playbackUrl, QStringLiteral("https://www.youtube.com/@channel/live"));
+    QVERIFY(fallback.stream.useMpvYtdl);
 }
 
 void QualityTest::stalenessUsesExtractionTime()

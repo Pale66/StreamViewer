@@ -221,7 +221,13 @@ StreamParseResult parseYtdlpJson(const QByteArray& json,
     }
     stream.live = object.value(QStringLiteral("is_live")).toBool(false);
     stream.extractedAt = QDateTime::currentDateTimeUtc();
-    stream.pageUrl = pageUrl;
+    // yt-dlp may resolve a channel or "/live" URL to a concrete video page.
+    // Prefer that page for page-based playback so the player opens the exact
+    // live broadcast instead of the channel landing page.
+    stream.pageUrl = object.value(QStringLiteral("webpage_url")).toString();
+    if (stream.pageUrl.isEmpty()) {
+        stream.pageUrl = pageUrl;
+    }
 
     stream.qualities = buildQualityOptions(object.value(QStringLiteral("formats")).toArray());
 
@@ -256,8 +262,8 @@ StreamParseResult parseYtdlpJson(const QByteArray& json,
     if (!preferPagePlayback && !directUrl.isEmpty()) {
         stream.playbackUrl = directUrl;
         stream.useMpvYtdl = false;
-    } else if (!pageUrl.isEmpty()) {
-        stream.playbackUrl = pageUrl;
+    } else if (!stream.pageUrl.isEmpty()) {
+        stream.playbackUrl = stream.pageUrl;
         stream.useMpvYtdl = true;
     } else if (!directUrl.isEmpty()) {
         stream.playbackUrl = directUrl;

@@ -26,6 +26,7 @@ private:
         QString requestId;
         Channel channel;
         QString qualityId;
+        QString targetUrl;
         QString jobId;
     };
 

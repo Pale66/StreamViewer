@@ -62,6 +62,11 @@ void YtdlpExtractor::extract(const Channel& channel, const QString& qualityId, c
     const IPlatformAdapter* adapter = m_registry.adapterForId(channel.platformId);
     const bool preferPagePlayback = adapter ? adapter->prefersPagePlayback() : false;
 
+    // Platforms may expose a dedicated status/live URL. YouTube, for example,
+    // uses a channel page for browsing but a "/live" URL to extract the stream
+    // that is currently running.
+    request.targetUrl = channel.probeUrl.isEmpty() ? channel.canonicalUrl : channel.probeUrl;
+
     QStringList arguments;
     arguments << QStringLiteral("--no-config") << QStringLiteral("--no-warnings")
               << QStringLiteral("--no-playlist") << QStringLiteral("--no-progress")
@@ -72,10 +77,10 @@ void YtdlpExtractor::extract(const Channel& channel, const QString& qualityId, c
     if (!m_cookiesFile.isEmpty() && QFileInfo::exists(m_cookiesFile)) {
         arguments << QStringLiteral("--cookies") << m_cookiesFile;
     }
-    arguments << channel.canonicalUrl;
+    arguments << request.targetUrl;
 
     qDebug("Extracting %s (quality %s, ytdl playback: %s)",
-           qPrintable(channel.canonicalUrl),
+           qPrintable(request.targetUrl),
            qPrintable(qualityId),
            preferPagePlayback ? "yes" : "no");
 
@@ -115,7 +120,7 @@ void YtdlpExtractor::onProcessFinished(const QString& jobId, const ProcessResult
 
     if (!result.succeeded()) {
         const QString message = failureMessage(result);
-        qWarning("Extraction failed for %s: %s", qPrintable(request.channel.canonicalUrl), qPrintable(message));
+        qWarning("Extraction failed for %s: %s", qPrintable(request.targetUrl), qPrintable(message));
         m_requests.erase(m_requests.find(requestId));
         emit failed(requestId, request.channel, message);
         return;
@@ -124,7 +129,7 @@ void YtdlpExtractor::onProcessFinished(const QString& jobId, const ProcessResult
     const IPlatformAdapter* adapter = m_registry.adapterForId(request.channel.platformId);
     const bool preferPagePlayback = adapter ? adapter->prefersPagePlayback() : false;
     const QByteArray output = result.standardOutput;
-    const QString pageUrl = request.channel.canonicalUrl;
+    const QString pageUrl = request.targetUrl;
     const QString qualityId = request.qualityId;
 
     auto* watcher = new QFutureWatcher<StreamParseResult>(this);
@@ -150,7 +155,7 @@ void YtdlpExtractor::deliverResult(const QString& requestId, StreamParseResult p
 
     if (!parsed.ok) {
         qWarning("Could not parse extraction for %s: %s",
-                 qPrintable(request.channel.canonicalUrl),
+                 qPrintable(request.targetUrl),
                  qPrintable(parsed.error));
         emit failed(requestId, request.channel, parsed.error);
         return;
