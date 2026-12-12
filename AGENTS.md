@@ -338,6 +338,12 @@ The initial implementation is not complete until all of the following are demons
 - Persistence tests use a temporary database file and cover migrations.
 - No CI in v1; tests must run locally from the build directory.
 
+## Known platform limitations
+
+- The pinned libmpv build imports `vulkan-1.dll` at load time and renders through OpenGL. A machine without a Vulkan loader, or without an OpenGL-capable display driver, cannot start playback; the portable package does not ship a software OpenGL fallback.
+- YouTube channels are extracted through their `/live` URL, so a channel that is not currently broadcasting reports as offline instead of opening an older upload.
+- Kick does not expose an unauthenticated thumbnail URL, so Kick previews always use the FFmpeg single-frame fallback.
+
 ## Git and commit conventions
 
 ### Workflow
