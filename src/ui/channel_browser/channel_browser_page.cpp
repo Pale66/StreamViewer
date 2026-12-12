@@ -216,7 +216,7 @@ void ChannelBrowserPage::showContextMenu(qint64 channelId, const QPoint& globalP
     }
 
     QMenu menu(this);
-    QAction* openAction = menu.addAction(QStringLiteral("Open in multi-view"));
+    QAction* openAction = menu.addAction(QStringLiteral("Open in Player"));
     QAction* copyAction = menu.addAction(QStringLiteral("Copy URL"));
     menu.addSeparator();
     QAction* removeAction = menu.addAction(QStringLiteral("Remove"));

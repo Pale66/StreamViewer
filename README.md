@@ -21,22 +21,22 @@ The application is implemented end to end and the unit tests pass locally. Remai
   - Twitch: `twitch.tv/<name>` and channel pages.
   - Kick: `kick.com/<name>` and channel pages.
   - YouTube: `@handle`, `/channel/<id>`, `/c/<name>`, `/user/<name>`, and live watch URLs.
-- Clicking a tile opens the channel in the multi-view and switches to it. If the channel is already open, the existing pane is focused instead of creating a duplicate.
-- A `+` overlay button on each tile adds the channel to the multi-view without leaving the browser and without triggering the tile click.
-- The per-channel context menu offers open in multi-view, copy URL, and remove. Removal asks for confirmation and also closes the channel's pane if it is open.
+- Clicking a tile opens the channel in the Player page and switches to it. If the channel is already open, the existing pane is focused instead of creating a duplicate.
+- A `+` overlay button on each tile adds the channel to the Player page without leaving the browser and without triggering the tile click.
+- The per-channel context menu offers open in Player, copy URL, and remove. Removal asks for confirmation and also closes the channel's pane if it is open.
 
-### Multi-view
+### Player
 
 - Streams are arranged by a custom split-tree layout. Panes always fill the workspace and can be resized by dragging the splitter handles.
 - Multiple streams play simultaneously in one window. Pane count is not hard-capped.
 - Every pane has its own play/resume, stop, quality, disconnect, volume, mute, maximize, and full screen controls.
-- **Maximize** fills the multi-view with one pane, above the other players, while the application window keeps its normal size. **Full screen** shows that pane in screen-wide full screen, hiding the window chrome and navigation bar.
+- **Maximize** fills the Player page with one pane, above the other panes, while the application window keeps its normal size. **Full screen** shows that pane in screen-wide full screen, hiding the window chrome and navigation bar.
 - Both focus modes are presentation-only: the other streams keep decoding and playing audio, and restoring returns to the exact previous layout. Use the same button or Escape to return to the tiled view; Escape exits full screen first, then the maximized mode.
 - **Stop** keeps the pane and pauses playback, so it can be resumed. **Disconnect** removes the pane and releases its player resources.
 - Quality choices come from the formats reported by `yt-dlp` for that stream, grouped by resolution and frame rate (for example `1080p60`, `720p`, `480p`), with a "Best available" default. Changing quality re-initializes only that pane.
 - Volume and mute are independent per pane; all panes can play audio at the same time.
 - Loading, playing, paused, stopped, unavailable, and error states are shown in the pane. Errors offer a retry action and do not affect other streams.
-- The multi-view starts empty on every launch; its layout and state are not persisted.
+- The Player page starts empty on every launch; its layout and state are not persisted.
 
 ### Previews and online status
 
@@ -44,14 +44,14 @@ The application is implemented end to end and the unit tests pass locally. Remai
 - The platform's public thumbnail URL is the primary source. When no thumbnail exists, a single frame is captured with the bundled `ffmpeg`.
 - Online channels refresh approximately every five seconds while the channel browser is visible. Failed captures fall back to the last good image, then to a stable placeholder.
 - At most three capture jobs run at once by default, with at most one in flight per channel. Pending jobs are cancelled when the browser view is hidden, a channel is removed, or the application exits.
-- Previews never create a libmpv player and never affect streams playing in the multi-view.
+- Previews never create a libmpv player and never affect streams playing in the Player page.
 - Online status is probed with `yt-dlp` roughly every 60 seconds by default, staggered across channels, with exponential backoff after repeated probe failures.
 
 ### View independence
 
-- The channel browser and multi-view are independent views over shared services.
-- Switching to the channel browser does not stop, pause, mute, or recreate active streams; audio continues from the multi-view.
-- When the multi-view is hidden, rendering stops but decoding and audio keep running. Returning to the multi-view resumes rendering. If the OpenGL context was lost, the render context is recreated without restarting playback.
+- The channel browser and the Player page are independent views over shared services.
+- Switching to the channel browser does not stop, pause, mute, or recreate active streams; audio continues from the Player page.
+- When the Player page is hidden, rendering stops but decoding and audio keep running. Returning to the Player page resumes rendering. If the OpenGL context was lost, the render context is recreated without restarting playback.
 
 ## Using Stream Viewer
 
@@ -63,7 +63,7 @@ Tiles are keyboard accessible: Enter or Space opens the focused tile, and the Me
 
 Use **Maximize** to focus on one stream inside the application window, or **Full screen** to watch it screen-wide. Neither action stops or mutes the other streams; the tiled layout returns unchanged when you restore it. Press Escape to leave full screen, then the maximized view.
 
-Use **Stop** when you want to pause a pane temporarily and resume later. Use **Disconnect** when you want to remove it from the workspace. Closing the last pane leaves a valid empty multi-view.
+Use **Stop** when you want to pause a pane temporarily and resume later. Use **Disconnect** when you want to remove it from the workspace. Closing the last pane leaves a valid empty Player page.
 
 The application has no settings dialog. Edit `config.ini` and restart to change behavior.
 

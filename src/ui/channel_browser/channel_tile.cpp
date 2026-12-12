@@ -67,8 +67,8 @@ ChannelTile::ChannelTile(QWidget* parent)
 
     m_addButton = new QToolButton(this);
     m_addButton->setText(QStringLiteral("+"));
-    m_addButton->setToolTip(QStringLiteral("Add to multi-view"));
-    m_addButton->setAccessibleName(QStringLiteral("Add to multi-view"));
+    m_addButton->setToolTip(QStringLiteral("Add to Player"));
+    m_addButton->setAccessibleName(QStringLiteral("Add to Player"));
     m_addButton->setCursor(Qt::PointingHandCursor);
     m_addButton->setFixedSize(28, 28);
     m_addButton->setStyleSheet(QStringLiteral(
@@ -99,7 +99,7 @@ void ChannelTile::setChannel(const Channel& channel)
     setAccessibleName(QStringLiteral("%1, %2, %3")
                           .arg(channel.displayName, channel.platformId,
                                channel.online ? QStringLiteral("online") : QStringLiteral("offline")));
-    setAccessibleDescription(QStringLiteral("Press Enter to open in multi-view. "
+    setAccessibleDescription(QStringLiteral("Press Enter to open in Player. "
                                             "Use the add button to open it without switching views."));
     if (m_preview.isNull()) {
         m_previewLabel->setText(QStringLiteral("Preview unavailable"));

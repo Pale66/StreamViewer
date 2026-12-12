@@ -52,7 +52,7 @@ void MainWindow::buildUi(const Config& config)
     navigationLayout->setSpacing(8);
 
     m_browserButton = new QPushButton(QStringLiteral("Channel Browser"), m_navigation);
-    m_multiViewButton = new QPushButton(QStringLiteral("Multi-view"), m_navigation);
+    m_multiViewButton = new QPushButton(QStringLiteral("Player"), m_navigation);
     for (QPushButton* button : {m_browserButton, m_multiViewButton}) {
         button->setCheckable(true);
         button->setMinimumWidth(140);
