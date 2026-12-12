@@ -8,7 +8,6 @@ class PlayerManager;
 class MpvRenderWidget;
 class QComboBox;
 class QLabel;
-class QPushButton;
 class QSlider;
 class QToolButton;
 
@@ -46,6 +45,7 @@ private:
     void ensureRenderSurface();
     void updateQualityChoices();
     void updateControls();
+    void updateMuteAppearance(bool muted);
     void setStateMessage(const QString& message, bool showRetry);
 
     PlayerManager& m_manager;
@@ -59,13 +59,13 @@ private:
 
     QLabel* m_titleLabel = nullptr;
     QLabel* m_stateLabel = nullptr;
-    QPushButton* m_playButton = nullptr;
-    QPushButton* m_stopButton = nullptr;
-    QPushButton* m_retryButton = nullptr;
-    QPushButton* m_muteButton = nullptr;
-    QPushButton* m_maximizeButton = nullptr;
-    QPushButton* m_fullscreenButton = nullptr;
-    QPushButton* m_disconnectButton = nullptr;
+    QToolButton* m_playButton = nullptr;
+    QToolButton* m_stopButton = nullptr;
+    QToolButton* m_retryButton = nullptr;
+    QToolButton* m_muteButton = nullptr;
+    QToolButton* m_maximizeButton = nullptr;
+    QToolButton* m_fullscreenButton = nullptr;
+    QToolButton* m_disconnectButton = nullptr;
     QComboBox* m_qualityCombo = nullptr;
     QSlider* m_volumeSlider = nullptr;
 

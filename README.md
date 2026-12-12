@@ -29,7 +29,7 @@ The application is implemented end to end and the unit tests pass locally. Remai
 
 - Streams are arranged by a custom split-tree layout. Panes always fill the workspace and can be resized by dragging the splitter handles.
 - Multiple streams play simultaneously in one window. Pane count is not hard-capped.
-- Every pane has its own play/resume, stop, quality, disconnect, volume, mute, maximize, and full screen controls.
+- Every pane has its own play/resume, stop, quality, disconnect, volume, mute, maximize, and full screen controls, shown as icons with tooltips and accessible names.
 - **Maximize** fills the Player page with one pane, above the other panes, while the application window keeps its normal size. **Full screen** shows that pane in screen-wide full screen, hiding the window chrome and navigation bar.
 - Both focus modes are presentation-only: the other streams keep decoding and playing audio, and restoring returns to the exact previous layout. Use the same button or Escape to return to the tiled view; Escape exits full screen first, then the maximized mode.
 - **Stop** keeps the pane and pauses playback, so it can be resumed. **Disconnect** removes the pane and releases its player resources.

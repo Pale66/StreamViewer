@@ -9,12 +9,103 @@
 #include <QEvent>
 #include <QGridLayout>
 #include <QHBoxLayout>
+#include <QIcon>
 #include <QLabel>
-#include <QPushButton>
+#include <QPainter>
+#include <QPixmap>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QStyle>
+#include <QToolButton>
 #include <QVBoxLayout>
+
+namespace {
+
+constexpr int kControlIconSize = 16;
+constexpr int kOverlayIconSize = 22;
+
+QColor controlIconColor()
+{
+    return QColor(0xd8, 0xdb, 0xe2);
+}
+
+// Recolors a style-provided glyph so it stays visible on the dark control bar.
+QPixmap tintedStandardIcon(const QWidget* widget, QStyle::StandardPixmap standard, const QColor& color,
+                           int size)
+{
+    QPixmap pixmap(size, size);
+    pixmap.fill(Qt::transparent);
+
+    const QPixmap source = widget->style()->standardIcon(standard, nullptr, widget).pixmap(QSize(size, size));
+    QPainter painter(&pixmap);
+    painter.drawPixmap(0, 0, source.scaled(size, size, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    painter.fillRect(pixmap.rect(), color);
+    return pixmap;
+}
+
+QIcon standardControlIcon(const QWidget* widget, QStyle::StandardPixmap standard, const QColor& color)
+{
+    QIcon icon;
+    for (int size : {16, 24, 32}) {
+        icon.addPixmap(tintedStandardIcon(widget, standard, color, size));
+    }
+    return icon;
+}
+
+// Corner brackets for full screen; the exit variant pulls them toward the center.
+QPixmap fullscreenPixmap(int size, const QColor& color, bool exit)
+{
+    QPixmap pixmap(size, size);
+    pixmap.fill(Qt::transparent);
+
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+
+    QPen pen(color);
+    pen.setWidthF(size / 10.0);
+    pen.setCapStyle(Qt::FlatCap);
+    painter.setPen(pen);
+
+    const qreal scale = static_cast<qreal>(size) / 16.0;
+    const qreal inset = (exit ? 4.0 : 2.0) * scale;
+    const qreal arm = 4.0 * scale;
+    const qreal far = size - inset;
+    const QPointF corners[4] = {{inset, inset}, {far, inset}, {inset, far}, {far, far}};
+    const qreal horizontal[4] = {1, -1, 1, -1};
+    const qreal vertical[4] = {1, 1, -1, -1};
+
+    for (int i = 0; i < 4; ++i) {
+        painter.drawLine(corners[i], QPointF(corners[i].x() + horizontal[i] * arm, corners[i].y()));
+        painter.drawLine(corners[i], QPointF(corners[i].x(), corners[i].y() + vertical[i] * arm));
+    }
+    return pixmap;
+}
+
+QIcon fullscreenIcon(const QColor& color, bool exit)
+{
+    QIcon icon;
+    for (int size : {16, 24, 32}) {
+        icon.addPixmap(fullscreenPixmap(size, color, exit));
+    }
+    return icon;
+}
+
+QToolButton* createControlButton(QWidget* parent, const QString& name, const QIcon& icon,
+                                 const QString& tooltip)
+{
+    auto* button = new QToolButton(parent);
+    button->setIcon(icon);
+    button->setIconSize(QSize(kControlIconSize, kControlIconSize));
+    button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    button->setAutoRaise(true);
+    button->setFixedSize(28, 26);
+    button->setAccessibleName(name);
+    button->setToolTip(tooltip);
+    return button;
+}
+
+} // namespace
 
 PaneWidget::PaneWidget(const QString& sessionId, PlayerManager& manager, QWidget* parent)
     : QFrame(parent)
@@ -42,7 +133,10 @@ void PaneWidget::buildUi()
     setStyleSheet(QStringLiteral(
         "QFrame#paneWidget { background: #101114; border: 2px solid #2a2e36; }"
         "QFrame#paneWidget[active=\"true\"] { border: 2px solid #3d7eff; }"
-        "QPushButton { padding: 2px 8px; }"));
+        "QToolButton { background: transparent; border: 1px solid transparent; border-radius: 3px; }"
+        "QToolButton:hover:!disabled { background: #262b34; border-color: #3a404c; }"
+        "QToolButton:pressed { background: #333a46; }"
+        "QToolButton:checked { background: #2f4d80; border-color: #3d7eff; }"));
 
     auto* outer = new QVBoxLayout(this);
     outer->setContentsMargins(0, 0, 0, 0);
@@ -66,7 +160,13 @@ void PaneWidget::buildUi()
     m_statusText->setStyleSheet(QStringLiteral("color: #d8dbe2; font-size: 13px; background: transparent;"));
     m_statusText->setMaximumWidth(520);
 
-    m_retryButton = new QPushButton(QStringLiteral("Retry"), m_statusOverlay);
+    m_retryButton = new QToolButton(m_statusOverlay);
+    m_retryButton->setIcon(standardControlIcon(this, QStyle::SP_BrowserReload, controlIconColor()));
+    m_retryButton->setIconSize(QSize(kOverlayIconSize, kOverlayIconSize));
+    m_retryButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    m_retryButton->setFixedSize(36, 36);
+    m_retryButton->setAccessibleName(QStringLiteral("Retry"));
+    m_retryButton->setToolTip(QStringLiteral("Retry this stream"));
     m_retryButton->setVisible(false);
 
     overlayLayout->addWidget(m_statusText, 0, Qt::AlignCenter);
@@ -82,8 +182,12 @@ void PaneWidget::buildUi()
     controlsLayout->setContentsMargins(6, 4, 6, 4);
     controlsLayout->setSpacing(6);
 
-    m_playButton = new QPushButton(QStringLiteral("Play"), controls);
-    m_stopButton = new QPushButton(QStringLiteral("Stop"), controls);
+    m_playButton = createControlButton(controls, QStringLiteral("Play"),
+                                       standardControlIcon(this, QStyle::SP_MediaPlay, controlIconColor()),
+                                       QStringLiteral("Play or resume this stream"));
+    m_stopButton = createControlButton(controls, QStringLiteral("Stop"),
+                                       standardControlIcon(this, QStyle::SP_MediaStop, controlIconColor()),
+                                       QStringLiteral("Stop playback but keep the pane"));
 
     m_titleLabel = new QLabel(controls);
     m_titleLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
@@ -96,7 +200,9 @@ void PaneWidget::buildUi()
     m_qualityCombo->setMinimumContentsLength(8);
     m_qualityCombo->setToolTip(QStringLiteral("Stream quality"));
 
-    m_muteButton = new QPushButton(QStringLiteral("Mute"), controls);
+    m_muteButton = createControlButton(controls, QStringLiteral("Mute"),
+                                       standardControlIcon(this, QStyle::SP_MediaVolume, controlIconColor()),
+                                       QStringLiteral("Mute this stream"));
     m_muteButton->setCheckable(true);
 
     m_volumeSlider = new QSlider(Qt::Horizontal, controls);
@@ -105,15 +211,19 @@ void PaneWidget::buildUi()
     m_volumeSlider->setFixedWidth(80);
     m_volumeSlider->setToolTip(QStringLiteral("Volume"));
 
-    m_maximizeButton = new QPushButton(QStringLiteral("Maximize"), controls);
-    m_maximizeButton->setToolTip(
-        QStringLiteral("Fill the multi-view with this player, above the other players."));
+    m_maximizeButton = createControlButton(
+        controls, QStringLiteral("Maximize"),
+        standardControlIcon(this, QStyle::SP_TitleBarMaxButton, controlIconColor()),
+        QStringLiteral("Maximize this player over the Player page."));
 
-    m_fullscreenButton = new QPushButton(QStringLiteral("Full screen"), controls);
-    m_fullscreenButton->setToolTip(QStringLiteral("Show this player in screen-wide full screen."));
+    m_fullscreenButton = createControlButton(controls, QStringLiteral("Full screen"),
+                                             fullscreenIcon(controlIconColor(), false),
+                                             QStringLiteral("Show this player in screen-wide full screen."));
 
-    m_disconnectButton = new QPushButton(QStringLiteral("Disconnect"), controls);
-    m_disconnectButton->setStyleSheet(QStringLiteral("color: #ff6b6b;"));
+    m_disconnectButton = createControlButton(
+        controls, QStringLiteral("Disconnect"),
+        standardControlIcon(this, QStyle::SP_DialogCloseButton, QColor(0xff, 0x6b, 0x6b)),
+        QStringLiteral("Disconnect and close this pane"));
 
     controlsLayout->addWidget(m_playButton);
     controlsLayout->addWidget(m_stopButton);
@@ -128,14 +238,14 @@ void PaneWidget::buildUi()
 
     outer->addWidget(controls);
 
-    connect(m_playButton, &QPushButton::clicked, this, [this]() { m_manager.play(m_sessionId); });
-    connect(m_stopButton, &QPushButton::clicked, this, [this]() { m_manager.stop(m_sessionId); });
-    connect(m_retryButton, &QPushButton::clicked, this, [this]() { m_manager.retry(m_sessionId); });
-    connect(m_disconnectButton, &QPushButton::clicked, this,
+    connect(m_playButton, &QToolButton::clicked, this, [this]() { m_manager.play(m_sessionId); });
+    connect(m_stopButton, &QToolButton::clicked, this, [this]() { m_manager.stop(m_sessionId); });
+    connect(m_retryButton, &QToolButton::clicked, this, [this]() { m_manager.retry(m_sessionId); });
+    connect(m_disconnectButton, &QToolButton::clicked, this,
             [this]() { emit disconnectRequested(m_sessionId); });
-    connect(m_maximizeButton, &QPushButton::clicked, this,
+    connect(m_maximizeButton, &QToolButton::clicked, this,
             [this]() { emit maximizeRequested(m_sessionId); });
-    connect(m_fullscreenButton, &QPushButton::clicked, this,
+    connect(m_fullscreenButton, &QToolButton::clicked, this,
             [this]() { emit fullscreenRequested(m_sessionId); });
 
     connect(m_qualityCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int index) {
@@ -154,11 +264,11 @@ void PaneWidget::buildUi()
         }
     });
 
-    connect(m_muteButton, &QPushButton::toggled, this, [this](bool muted) {
+    connect(m_muteButton, &QToolButton::toggled, this, [this](bool muted) {
         if (!m_updating) {
             m_manager.setMute(m_sessionId, muted);
         }
-        m_muteButton->setText(muted ? QStringLiteral("Unmute") : QStringLiteral("Mute"));
+        updateMuteAppearance(muted);
     });
 
     m_videoArea->installEventFilter(this);
@@ -211,16 +321,30 @@ void PaneWidget::setActive(bool active)
 
 void PaneWidget::setFocusState(bool maximized, bool fullscreen)
 {
-    m_maximizeButton->setText(maximized ? QStringLiteral("Restore") : QStringLiteral("Maximize"));
+    m_maximizeButton->setIcon(
+        standardControlIcon(this, maximized ? QStyle::SP_TitleBarNormalButton : QStyle::SP_TitleBarMaxButton,
+                            controlIconColor()));
+    m_maximizeButton->setAccessibleName(maximized ? QStringLiteral("Restore")
+                                                  : QStringLiteral("Maximize"));
     m_maximizeButton->setToolTip(maximized
-        ? QStringLiteral("Return to the tiled multi-view layout.")
-        : QStringLiteral("Fill the multi-view with this player, above the other players."));
+        ? QStringLiteral("Return to the tiled Player layout.")
+        : QStringLiteral("Maximize this player over the Player page."));
 
-    m_fullscreenButton->setText(fullscreen ? QStringLiteral("Exit full screen")
-                                           : QStringLiteral("Full screen"));
+    m_fullscreenButton->setIcon(fullscreenIcon(controlIconColor(), fullscreen));
+    m_fullscreenButton->setAccessibleName(fullscreen ? QStringLiteral("Exit full screen")
+                                                     : QStringLiteral("Full screen"));
     m_fullscreenButton->setToolTip(fullscreen
         ? QStringLiteral("Leave screen-wide full screen.")
         : QStringLiteral("Show this player in screen-wide full screen."));
+}
+
+void PaneWidget::updateMuteAppearance(bool muted)
+{
+    m_muteButton->setIcon(standardControlIcon(
+        this, muted ? QStyle::SP_MediaVolumeMuted : QStyle::SP_MediaVolume, controlIconColor()));
+    m_muteButton->setAccessibleName(muted ? QStringLiteral("Unmute") : QStringLiteral("Mute"));
+    m_muteButton->setToolTip(muted ? QStringLiteral("Unmute this stream")
+                                   : QStringLiteral("Mute this stream"));
 }
 
 void PaneWidget::refresh()
@@ -253,7 +377,7 @@ void PaneWidget::refresh()
 
     m_volumeSlider->setValue(session->volume);
     m_muteButton->setChecked(session->muted);
-    m_muteButton->setText(session->muted ? QStringLiteral("Unmute") : QStringLiteral("Mute"));
+    updateMuteAppearance(session->muted);
     m_updating = false;
 
     switch (session->state) {
