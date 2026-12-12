@@ -138,6 +138,7 @@ void ChannelBrowserPage::rebuildTiles()
     const auto tiles = m_tiles;
     for (ChannelTile* tile : tiles) {
         m_grid->removeWidget(tile);
+        tile->hide();
         tile->deleteLater();
     }
     m_tiles.clear();
