@@ -30,7 +30,7 @@ function Write-Step([string]$Message) {
 }
 
 if (-not (Test-Path (Join-Path $RepoRoot 'CMakeLists.txt'))) {
-    throw 'No CMakeLists.txt found. The application skeleton does not exist yet; see README.md.'
+    throw 'No CMakeLists.txt found in the repository root. Run this script from a checkout of the project.'
 }
 
 $qtConfig = Join-Path $RepoRoot 'third_party\qt\current\lib\cmake\Qt6\Qt6Config.cmake'
