@@ -20,13 +20,10 @@ set(STREAMVIEWER_TESTS
 
 foreach(test_name IN LISTS STREAMVIEWER_TESTS)
     qt_add_executable(${test_name} "${test_name}.cpp")
+    # Deliberately not linking streamviewer_mpv or streamviewer_ui: the tests
+    # cover the core and never load libmpv, which needs Vulkan and OpenGL at
+    # process start.
     target_link_libraries(${test_name} PRIVATE streamviewer_core Qt6::Test)
-
-    add_custom_command(TARGET ${test_name} POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${MPV_ROOT}/libmpv-2.dll" "$<TARGET_FILE_DIR:${test_name}>"
-        VERBATIM
-    )
 
     add_test(NAME ${test_name} COMMAND ${test_name})
     set_tests_properties(${test_name} PROPERTIES

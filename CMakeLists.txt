@@ -18,6 +18,8 @@ find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Widgets Network Sql Concurren
 
 qt_standard_project_setup()
 
+set(STREAMVIEWER_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src")
+
 # ---------------------------------------------------------------------------
 # libmpv
 # ---------------------------------------------------------------------------
@@ -34,19 +36,56 @@ if(NOT EXISTS "${SQLITE_DIR}/sqlite3.c")
 endif()
 
 # ---------------------------------------------------------------------------
-# Core library shared by the application and the tests
+# Target graph
+#
+#   streamviewer_core   core/, database/, platforms/, services/
+#                       Platform-agnostic logic. No Qt Widgets, no libmpv.
+#   streamviewer_mpv    players/mpv/
+#                       The only place that includes mpv/client.h.
+#   streamviewer_ui     ui/
+#                       Widgets, depends on the core and the mpv backend.
+#   StreamViewer        main.cpp and app/
+#
+# The unit tests link streamviewer_core only. Keeping libmpv out of that target
+# is deliberate: the backend needs Vulkan and OpenGL at load time, which a
+# headless CI runner does not provide, and AGENTS.md asks for the real backend to
+# be exercised by integration runs rather than unit tests.
 # ---------------------------------------------------------------------------
-file(GLOB_RECURSE STREAMVIEWER_SOURCES CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp"
+file(GLOB_RECURSE STREAMVIEWER_CORE_SOURCES CONFIGURE_DEPENDS
+    "${STREAMVIEWER_SRC_DIR}/core/*.cpp"
+    "${STREAMVIEWER_SRC_DIR}/database/*.cpp"
+    "${STREAMVIEWER_SRC_DIR}/platforms/*.cpp"
+    "${STREAMVIEWER_SRC_DIR}/services/*.cpp"
 )
-file(GLOB_RECURSE STREAMVIEWER_HEADERS CONFIGURE_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h"
+file(GLOB_RECURSE STREAMVIEWER_CORE_HEADERS CONFIGURE_DEPENDS
+    "${STREAMVIEWER_SRC_DIR}/core/*.h"
+    "${STREAMVIEWER_SRC_DIR}/database/*.h"
+    "${STREAMVIEWER_SRC_DIR}/platforms/*.h"
+    "${STREAMVIEWER_SRC_DIR}/services/*.h"
 )
-list(REMOVE_ITEM STREAMVIEWER_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
+# Configuration and logging are plain app-level services without UI dependencies.
+# They belong to the core so the tests can cover them.
+set(STREAMVIEWER_SUPPORT_SOURCES
+    "${STREAMVIEWER_SRC_DIR}/app/config.cpp"
+    "${STREAMVIEWER_SRC_DIR}/app/logging.cpp"
+)
+set(STREAMVIEWER_SUPPORT_HEADERS
+    "${STREAMVIEWER_SRC_DIR}/app/config.h"
+    "${STREAMVIEWER_SRC_DIR}/app/logging.h"
+)
+file(GLOB_RECURSE STREAMVIEWER_MPV_SOURCES CONFIGURE_DEPENDS "${STREAMVIEWER_SRC_DIR}/players/mpv/*.cpp")
+file(GLOB_RECURSE STREAMVIEWER_MPV_HEADERS CONFIGURE_DEPENDS "${STREAMVIEWER_SRC_DIR}/players/mpv/*.h")
+file(GLOB_RECURSE STREAMVIEWER_UI_SOURCES CONFIGURE_DEPENDS "${STREAMVIEWER_SRC_DIR}/ui/*.cpp")
+file(GLOB_RECURSE STREAMVIEWER_UI_HEADERS CONFIGURE_DEPENDS "${STREAMVIEWER_SRC_DIR}/ui/*.h")
 
+# ---------------------------------------------------------------------------
+# Core library, shared by the application and the tests
+# ---------------------------------------------------------------------------
 qt_add_library(streamviewer_core STATIC
-    ${STREAMVIEWER_SOURCES}
-    ${STREAMVIEWER_HEADERS}
+    ${STREAMVIEWER_CORE_SOURCES}
+    ${STREAMVIEWER_CORE_HEADERS}
+    ${STREAMVIEWER_SUPPORT_SOURCES}
+    ${STREAMVIEWER_SUPPORT_HEADERS}
     "${SQLITE_DIR}/sqlite3.c"
 )
 
@@ -55,8 +94,8 @@ if(MSVC)
 endif()
 
 target_include_directories(streamviewer_core
-    PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src"
-    PRIVATE "${MPV_INCLUDE_DIR}" "${SQLITE_DIR}"
+    PUBLIC "${STREAMVIEWER_SRC_DIR}"
+    PRIVATE "${SQLITE_DIR}"
 )
 
 target_compile_definitions(streamviewer_core
@@ -65,16 +104,46 @@ target_compile_definitions(streamviewer_core
 )
 
 target_link_libraries(streamviewer_core
-    PUBLIC
-        Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Sql Qt6::Concurrent Qt6::OpenGLWidgets
-        "${MPV_LIBRARY}"
+    PUBLIC Qt6::Core Qt6::Gui Qt6::Network Qt6::Sql Qt6::Concurrent
+)
+
+# ---------------------------------------------------------------------------
+# Playback backend
+# ---------------------------------------------------------------------------
+qt_add_library(streamviewer_mpv STATIC
+    ${STREAMVIEWER_MPV_SOURCES}
+    ${STREAMVIEWER_MPV_HEADERS}
+)
+
+# The public headers include <mpv/client.h>, so consumers need the include path.
+target_include_directories(streamviewer_mpv PUBLIC "${MPV_INCLUDE_DIR}")
+
+target_link_libraries(streamviewer_mpv
+    PUBLIC streamviewer_core Qt6::Widgets Qt6::OpenGLWidgets
+    PRIVATE "${MPV_LIBRARY}"
+)
+
+# ---------------------------------------------------------------------------
+# User interface
+# ---------------------------------------------------------------------------
+qt_add_library(streamviewer_ui STATIC
+    ${STREAMVIEWER_UI_SOURCES}
+    ${STREAMVIEWER_UI_HEADERS}
+)
+
+target_link_libraries(streamviewer_ui
+    PUBLIC streamviewer_core streamviewer_mpv Qt6::Widgets Qt6::OpenGLWidgets
 )
 
 # ---------------------------------------------------------------------------
 # Application
 # ---------------------------------------------------------------------------
-qt_add_executable(StreamViewer WIN32 src/main.cpp)
-target_link_libraries(StreamViewer PRIVATE streamviewer_core)
+qt_add_executable(StreamViewer WIN32
+    src/main.cpp
+    "${STREAMVIEWER_SRC_DIR}/app/application.cpp"
+    "${STREAMVIEWER_SRC_DIR}/app/application.h"
+)
+target_link_libraries(StreamViewer PRIVATE streamviewer_ui)
 
 # Keep the runtime assets next to the build output so the development build is runnable.
 add_custom_command(TARGET StreamViewer POST_BUILD
