@@ -177,6 +177,21 @@ The script copies the executable into `dist/StreamViewer-Release/`, runs `windep
 
 The result must be verified on a clean Windows VM before a milestone is considered done.
 
+## Continuous integration
+
+[.github/workflows/build-release.yml](.github/workflows/build-release.yml) runs on every push to `master` and can also be started by hand from the Actions tab:
+
+1. `tools/fetch-deps.ps1` downloads the pinned dependencies. The verified archives in `third_party/cache` are cached between runs, and every restored file is still checked against its pin.
+2. `tools/build.ps1` builds `Release` and runs the full Qt Test suite.
+3. `tools/package.ps1` assembles the portable folder.
+4. The folder is zipped and published as a GitHub release tagged with the short commit ID of the pushed commit (for example `5515e06`). The `.zip` is the only asset.
+
+Pushing the same commit again (a re-run or a repeated push) updates that release and replaces the asset instead of failing. The job is pinned to `windows-2022` because the `dev` preset asks for the `Visual Studio 17 2022` generator, which newer runner images may drop.
+
+The release step needs write access for the workflow token: set *Settings → Actions → General → Workflow permissions* to **Read and write permissions**, otherwise publishing fails with a permission error.
+
+CI only covers building, unit tests, and packaging. Live playback and the behavior of the portable package on a clean machine still have to be checked manually.
+
 ## Configuration
 
 The application is configured through `config.ini` next to the executable. If that location is not writable, `%LOCALAPPDATA%\StreamViewer\config.ini` is used instead. The file is created with documented defaults on first start. Missing keys fall back to defaults, unknown keys are preserved, and changes require a restart. There is no settings dialog.
