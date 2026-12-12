@@ -155,9 +155,19 @@ ctest --preset dev-release
 
 The `dev` preset uses the Visual Studio 2022 generator and resolves Qt and libmpv from `third_party/`, so no system Qt or system mpv is used. Use `-Configuration Debug` for a debug build.
 
+The build produces three static libraries, and only the application links all of them:
+
+| Target | Sources | Notes |
+| --- | --- | --- |
+| `streamviewer_core` | `core/`, `database/`, `platforms/`, `services/`, `app/config.cpp`, `app/logging.cpp` | Domain logic, extraction, persistence. No Qt Widgets, no libmpv. |
+| `streamviewer_mpv` | `players/mpv/` | The only target that includes `mpv/client.h`. |
+| `streamviewer_ui` | `ui/` | Widgets, layering, panes; depends on both targets above. |
+
+The split exists so the tests never link libmpv: the pinned libmpv build imports `vulkan-1.dll` at load time, and a headless CI runner has no Vulkan loader.
+
 ## Tests
 
-Tests are Qt Test executables built with the `dev` preset (`STREAMVIEWER_BUILD_TESTS` defaults to `ON`) and are not shipped in the package.
+Tests are Qt Test executables built with the `dev` preset (`STREAMVIEWER_BUILD_TESTS` defaults to `ON`) and are not shipped in the package. They link `streamviewer_core` only, so they run headless and do not need libmpv, a GPU, or a display.
 
 ```powershell
 cmake --preset dev
