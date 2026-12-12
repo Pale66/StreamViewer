@@ -4,13 +4,64 @@ A local Windows desktop application for browsing and watching live streams from 
 
 The repository directory is named `StreamDVR_proto` for historical reasons. "DVR" here refers to a camera-wall style tiling view, not to recording: recording, clip export, and stream archival are out of scope.
 
-Project rules, architecture, and the agreed v1 scope live in [AGENTS.md](AGENTS.md).
+Development rules and architectural constraints live in [AGENTS.md](AGENTS.md).
 
 ## Status
 
-The application is implemented end to end: channel browser with the two-stage preview pipeline, URL-based channel management with SQLite persistence, the split-tree multi-view workspace with per-pane playback controls, and the `yt-dlp`/libmpv integration. Unit tests for URL parsing, sorting, quality mapping, layout, configuration, persistence, and the player-manager lifecycle pass locally.
+The application is implemented end to end and the unit tests pass locally. Remaining validation before the v1 milestone: run the portable package on a clean Windows 10/11 VM, and exercise real playback of at least two simultaneous streams against live platforms.
 
-Remaining validation before the v1 milestone: run the packaged folder on a clean Windows 10/11 VM, and exercise real playback of at least two simultaneous streams against live platforms.
+## Features
+
+### Channel browser
+
+- Saved channels are shown in a tile grid, two columns by default; the column count is configurable.
+- Sorting is deterministic: online channels first, then channel name (case-insensitive), then platform, then channel ID.
+- Each tile shows a live preview image, the channel name, the platform, and an online/offline indicator.
+- Channels are added by pasting a URL. Supported forms:
+  - Twitch: `twitch.tv/<name>` and channel pages.
+  - Kick: `kick.com/<name>` and channel pages.
+  - YouTube: `@handle`, `/channel/<id>`, `/c/<name>`, `/user/<name>`, and live watch URLs.
+- Clicking a tile opens the channel in the multi-view and switches to it. If the channel is already open, the existing pane is focused instead of creating a duplicate.
+- A `+` overlay button on each tile adds the channel to the multi-view without leaving the browser and without triggering the tile click.
+- The per-channel context menu offers open in multi-view, copy URL, and remove. Removal asks for confirmation and also closes the channel's pane if it is open.
+
+### Multi-view
+
+- Streams are arranged by a custom split-tree layout. Panes always fill the workspace and can be resized by dragging the splitter handles.
+- Multiple streams play simultaneously in one window. Pane count is not hard-capped.
+- Every pane has its own play/resume, stop, quality, disconnect, volume, and mute controls.
+- **Stop** keeps the pane and pauses playback, so it can be resumed. **Disconnect** removes the pane and releases its player resources.
+- Quality choices come from the formats reported by `yt-dlp` for that stream, grouped by resolution and frame rate (for example `1080p60`, `720p`, `480p`), with a "Best available" default. Changing quality re-initializes only that pane.
+- Volume and mute are independent per pane; all panes can play audio at the same time.
+- Loading, playing, paused, stopped, unavailable, and error states are shown in the pane. Errors offer a retry action and do not affect other streams.
+- The multi-view starts empty on every launch; its layout and state are not persisted.
+
+### Previews and online status
+
+- Previews use a two-stage pipeline: resolve a preview source, then capture the image.
+- The platform's public thumbnail URL is the primary source. When no thumbnail exists, a single frame is captured with the bundled `ffmpeg`.
+- Online channels refresh approximately every five seconds while the channel browser is visible. Failed captures fall back to the last good image, then to a stable placeholder.
+- At most three capture jobs run at once by default, with at most one in flight per channel. Pending jobs are cancelled when the browser view is hidden, a channel is removed, or the application exits.
+- Previews never create a libmpv player and never affect streams playing in the multi-view.
+- Online status is probed with `yt-dlp` roughly every 60 seconds by default, staggered across channels, with exponential backoff after repeated probe failures.
+
+### View independence
+
+- The channel browser and multi-view are independent views over shared services.
+- Switching to the channel browser does not stop, pause, mute, or recreate active streams; audio continues from the multi-view.
+- When the multi-view is hidden, rendering stops but decoding and audio keep running. Returning to the multi-view resumes rendering. If the OpenGL context was lost, the render context is recreated without restarting playback.
+
+## Using Stream Viewer
+
+To add a channel, paste its URL into the input above the channel grid and press Enter or click **Add channel**. The channel is saved locally immediately.
+
+To watch streams, click a channel tile, or use the `+` overlay button to add it while staying in the browser. Add more channels to build a tiled layout. Drag the handles between panes to resize them.
+
+Tiles are keyboard accessible: Enter or Space opens the focused tile, and the Menu key or Shift+F10 opens its context menu.
+
+Use **Stop** when you want to pause a pane temporarily and resume later. Use **Disconnect** when you want to remove it from the workspace. Closing the last pane leaves a valid empty multi-view.
+
+The application has no settings dialog. Edit `config.ini` and restart to change behavior.
 
 ## Runtime requirements
 
@@ -104,20 +155,55 @@ ctest --preset dev-release
 
 The `dev` preset uses the Visual Studio 2022 generator and resolves Qt and libmpv from `third_party/`, so no system Qt or system mpv is used. Use `-Configuration Debug` for a debug build.
 
+## Tests
+
+Tests are Qt Test executables built with the `dev` preset (`STREAMVIEWER_BUILD_TESTS` defaults to `ON`) and are not shipped in the package.
+
+```powershell
+cmake --preset dev
+cmake --build --preset dev-debug
+ctest --preset dev-debug
+```
+
+Coverage includes URL recognition and channel identity parsing for all three platforms, sorting and duplicate detection, quality mapping from yt-dlp formats, split-tree operations and geometry, configuration loading, SQLite migrations and persistence, and the `PlayerManager` lifecycle against a fake backend.
+
 ## Package
 
 ```powershell
 pwsh -File tools/package.ps1
 ```
 
-The script copies the executable into `dist/StreamViewer-Release/`, runs `windeployqt --compiler-runtime`, bundles `libmpv-2.dll`, `ffmpeg.exe`, and `yt-dlp.exe`, and copies the required Visual C++ runtime DLLs from the Visual Studio redistributable folder when `windeployqt` cannot locate them. Packaging fails if those DLLs are still missing, because the package would not start on a clean machine. The result must be verified on a clean Windows VM before a milestone is considered done.
+The script copies the executable into `dist/StreamViewer-Release/`, runs `windeployqt --compiler-runtime`, bundles `libmpv-2.dll`, `ffmpeg.exe`, and `yt-dlp.exe`, and copies the required Visual C++ runtime DLLs from the Visual Studio redistributable folder when `windeployqt` cannot locate them. Packaging fails if those DLLs are still missing, because the package would not start on a clean machine.
+
+The result must be verified on a clean Windows VM before a milestone is considered done.
 
 ## Configuration
 
-The application is configured through `config.ini` next to the executable, created with documented defaults on first start. There is no settings dialog. See [AGENTS.md](AGENTS.md) for the full key list.
+The application is configured through `config.ini` next to the executable. If that location is not writable, `%LOCALAPPDATA%\StreamViewer\config.ini` is used instead. The file is created with documented defaults on first start. Missing keys fall back to defaults, unknown keys are preserved, and changes require a restart. There is no settings dialog.
+
+| Section | Key | Default | Meaning |
+| --- | --- | --- | --- |
+| `ui` | `columns` | `2` | Channel browser column count. |
+| `preview` | `interval_ms` | `5000` | Preview refresh interval. |
+| `preview` | `concurrency` | `3` | Maximum concurrent capture jobs. |
+| `preview` | `resolve_ttl_minutes` | `3` | Cache lifetime for a resolved preview source. |
+| `status` | `interval_seconds` | `60` | Online-status probe interval per channel. |
+| `media` | `ytdlp_path` | *(empty)* | Override for `yt-dlp.exe`; empty means next to the executable. |
+| `media` | `ffmpeg_path` | *(empty)* | Override for `ffmpeg.exe`; empty means next to the executable. |
+| `playback` | `default_quality` | `best` | Initial quality selection. |
+| `playback` | `stale_url_minutes` | `10` | Age after which a resolved URL must be re-extracted. |
+| `network` | `cookies_file` | *(empty)* | Optional cookies file passed to extractors. |
+| `logging` | `level` | `info` | `error`, `warn`, `info`, or `debug`. |
+
+Logs are written to `%LOCALAPPDATA%\StreamViewer\logs` with rotation. Failed `yt-dlp` and FFmpeg invocations are logged with their command line, exit code, and a bounded amount of stderr.
+
+The channel list is stored in `%LOCALAPPDATA%\StreamViewer\channels.db`. The database schema is versioned and migrated on startup.
 
 ## Limitations
 
-- Online status and stream extraction depend on `yt-dlp` and on platform behavior that changes without notice; failures are expected and must be handled as recoverable states.
+- The pinned libmpv build imports `vulkan-1.dll` at load time and renders through OpenGL. A machine without a Vulkan loader, or without an OpenGL-capable display driver, cannot start playback; the portable package does not ship a software OpenGL fallback.
+- YouTube channels are extracted through their `/live` URL, so a channel that is not currently broadcasting reports as offline instead of opening an older upload.
+- Kick does not expose an unauthenticated thumbnail URL, so Kick previews always use the FFmpeg single-frame fallback.
+- Online status and stream extraction depend on `yt-dlp` and on platform behavior that changes without notice; failures are handled as recoverable states.
 - Some streams are unavailable due to geo restrictions, age gates, or subscriber-only access. Optional cookies can be supplied through `config.ini`; there is no authentication UI and no OAuth.
 - Windows 10 support is tied to the Qt 6.12 line.
