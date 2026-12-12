@@ -8,7 +8,9 @@ Project rules, architecture, and the agreed v1 scope live in [AGENTS.md](AGENTS.
 
 ## Status
 
-The project is at the specification and tooling stage: the dependency bootstrap, CMake presets, and packaging scripts exist; the application skeleton does not yet.
+The application is implemented end to end: channel browser with the two-stage preview pipeline, URL-based channel management with SQLite persistence, the split-tree multi-view workspace with per-pane playback controls, and the `yt-dlp`/libmpv integration. Unit tests for URL parsing, sorting, quality mapping, layout, configuration, persistence, and the player-manager lifecycle pass locally.
+
+Remaining validation before the v1 milestone: run the packaged folder on a clean Windows 10/11 VM, and exercise real playback of at least two simultaneous streams against live platforms.
 
 ## Runtime requirements
 
