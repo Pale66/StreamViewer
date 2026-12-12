@@ -31,10 +31,6 @@ function Write-Step([string]$Message) {
     Write-Host "==> $Message" -ForegroundColor Cyan
 }
 
-function Write-Warn([string]$Message) {
-    Write-Host "!!! $Message" -ForegroundColor Yellow
-}
-
 $exe = Join-Path $RepoRoot "build\dev\$Configuration\$AppName.exe"
 if (-not (Test-Path $exe)) {
     throw "Executable not found: $exe. Run tools/build.ps1 first."
@@ -84,11 +80,50 @@ if (-not $libmpv) {
 Write-Step "bundling $($libmpv.Name)"
 Copy-Item $libmpv.FullName $dist
 
-$runtimeDlls = @('vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll')
-$missingRuntime = $runtimeDlls | Where-Object { -not (Test-Path (Join-Path $dist $_)) }
-if ($missingRuntime) {
-    Write-Warn "compiler runtime DLLs missing from the package: $($missingRuntime -join ', ')"
-    Write-Warn 'The package will not start on a clean machine. Check the windeployqt output.'
+$runtimeDlls = @('msvcp140.dll', 'msvcp140_1.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')
+$missingRuntime = @($runtimeDlls | Where-Object { -not (Test-Path (Join-Path $dist $_)) })
+
+if ($missingRuntime.Count -gt 0) {
+    # windeployqt only finds the compiler runtime when VCINSTALLDIR is set, which
+    # is not the case outside a developer prompt. Locate the redistributable
+    # folder through vswhere and copy the required DLLs explicitly.
+    Write-Step 'bundling compiler runtime'
+    $redistRoot = $null
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+    if (Test-Path $vswhere) {
+        $installPath = & $vswhere -latest -products * `
+            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
+            -property installationPath
+        if ($installPath) {
+            $redistRoot = Join-Path $installPath.Trim() 'VC\Redist\MSVC'
+        }
+    }
+
+    $crtDir = $null
+    if ($redistRoot -and (Test-Path $redistRoot)) {
+        $crtDir = Get-ChildItem $redistRoot -Directory |
+            Sort-Object Name -Descending |
+            ForEach-Object { Join-Path $_.FullName 'x64\Microsoft.VC143.CRT' } |
+            Where-Object { Test-Path $_ } |
+            Select-Object -First 1
+    }
+
+    if (-not $crtDir) {
+        throw 'Could not locate the MSVC redistributable folder. Run this script from a Visual Studio developer prompt or install the VC++ toolset.'
+    }
+
+    foreach ($dll in $missingRuntime) {
+        $source = Join-Path $crtDir $dll
+        if (-not (Test-Path $source)) {
+            throw "Compiler runtime DLL not found: $source"
+        }
+        Copy-Item $source $dist
+    }
+}
+
+$stillMissing = @($runtimeDlls | Where-Object { -not (Test-Path (Join-Path $dist $_)) })
+if ($stillMissing.Count -gt 0) {
+    throw "Compiler runtime DLLs missing from the package: $($stillMissing -join ', ')"
 }
 
 Write-Step "package ready: $dist"
