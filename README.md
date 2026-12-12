@@ -29,7 +29,9 @@ The application is implemented end to end and the unit tests pass locally. Remai
 
 - Streams are arranged by a custom split-tree layout. Panes always fill the workspace and can be resized by dragging the splitter handles.
 - Multiple streams play simultaneously in one window. Pane count is not hard-capped.
-- Every pane has its own play/resume, stop, quality, disconnect, volume, and mute controls.
+- Every pane has its own play/resume, stop, quality, disconnect, volume, mute, maximize, and full screen controls.
+- **Maximize** fills the multi-view with one pane, above the other players, while the application window keeps its normal size. **Full screen** shows that pane in screen-wide full screen, hiding the window chrome and navigation bar.
+- Both focus modes are presentation-only: the other streams keep decoding and playing audio, and restoring returns to the exact previous layout. Use the same button or Escape to return to the tiled view; Escape exits full screen first, then the maximized mode.
 - **Stop** keeps the pane and pauses playback, so it can be resumed. **Disconnect** removes the pane and releases its player resources.
 - Quality choices come from the formats reported by `yt-dlp` for that stream, grouped by resolution and frame rate (for example `1080p60`, `720p`, `480p`), with a "Best available" default. Changing quality re-initializes only that pane.
 - Volume and mute are independent per pane; all panes can play audio at the same time.
@@ -58,6 +60,8 @@ To add a channel, paste its URL into the input above the channel grid and press 
 To watch streams, click a channel tile, or use the `+` overlay button to add it while staying in the browser. Add more channels to build a tiled layout. Drag the handles between panes to resize them.
 
 Tiles are keyboard accessible: Enter or Space opens the focused tile, and the Menu key or Shift+F10 opens its context menu.
+
+Use **Maximize** to focus on one stream inside the application window, or **Full screen** to watch it screen-wide. Neither action stops or mutes the other streams; the tiled layout returns unchanged when you restore it. Press Escape to leave full screen, then the maximized view.
 
 Use **Stop** when you want to pause a pane temporarily and resume later. Use **Disconnect** when you want to remove it from the workspace. Closing the last pane leaves a valid empty multi-view.
 

@@ -46,7 +46,9 @@ documented in [README.md](README.md); keep them there instead of duplicating the
 - Adding a pane splits the target leaf; removing a pane collapses its parent into the sibling; removing the last pane leaves a valid empty state.
 - Dragging a splitter handle updates the tree ratio and re-lays out the panes.
 - Adding, removing, or resizing must not restart or recreate another stream's render surface.
-- Each pane has play/resume, stop, quality, disconnect, volume, and mute controls.
+- Each pane has play/resume, stop, quality, disconnect, volume, mute, maximize, and full screen controls.
+- **Maximize** shows one pane over the whole multi-view workspace, above the other panes, while the application window keeps its normal size. **Full screen** additionally puts the application window into screen-wide full screen for that pane.
+- Focus modes are presentation-only: the other sessions keep decoding and playing audio, the split tree is unchanged, and panes are never reparented. Restoring returns to the exact previous layout; Escape exits full screen first, then the maximized mode.
 - **Stop** keeps the session and pane and releases nothing needed to resume. **Disconnect** destroys the render context, releases the mpv instance, removes the pane, and updates the tree.
 - Quality changes re-extract and re-initialize only that pane. Volume and mute stay independent per stream.
 - State transitions must be explicit and testable: `Idle`, `Resolving`, `Starting`, `Playing`, `Paused`, `Stopped`, `Error`, `Unavailable`.

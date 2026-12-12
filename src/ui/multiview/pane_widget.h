@@ -28,11 +28,15 @@ public:
     void releaseRenderSurface();
 
     void setActive(bool active);
+    // Updates the focus buttons after the workspace focus mode changes.
+    void setFocusState(bool maximized, bool fullscreen);
     void refresh();
 
 signals:
     void activated(const QString& sessionId);
     void disconnectRequested(const QString& sessionId);
+    void maximizeRequested(const QString& sessionId);
+    void fullscreenRequested(const QString& sessionId);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -59,6 +63,8 @@ private:
     QPushButton* m_stopButton = nullptr;
     QPushButton* m_retryButton = nullptr;
     QPushButton* m_muteButton = nullptr;
+    QPushButton* m_maximizeButton = nullptr;
+    QPushButton* m_fullscreenButton = nullptr;
     QPushButton* m_disconnectButton = nullptr;
     QComboBox* m_qualityCombo = nullptr;
     QSlider* m_volumeSlider = nullptr;

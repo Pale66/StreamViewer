@@ -11,6 +11,7 @@
 
 #include <QButtonGroup>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QStackedWidget>
@@ -44,14 +45,14 @@ void MainWindow::buildUi(const Config& config)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    auto* navigation = new QWidget(central);
-    navigation->setStyleSheet(QStringLiteral("background: #16181d;"));
-    auto* navigationLayout = new QHBoxLayout(navigation);
+    m_navigation = new QWidget(central);
+    m_navigation->setStyleSheet(QStringLiteral("background: #16181d;"));
+    auto* navigationLayout = new QHBoxLayout(m_navigation);
     navigationLayout->setContentsMargins(12, 8, 12, 8);
     navigationLayout->setSpacing(8);
 
-    m_browserButton = new QPushButton(QStringLiteral("Channel Browser"), navigation);
-    m_multiViewButton = new QPushButton(QStringLiteral("Multi-view"), navigation);
+    m_browserButton = new QPushButton(QStringLiteral("Channel Browser"), m_navigation);
+    m_multiViewButton = new QPushButton(QStringLiteral("Multi-view"), m_navigation);
     for (QPushButton* button : {m_browserButton, m_multiViewButton}) {
         button->setCheckable(true);
         button->setMinimumWidth(140);
@@ -62,7 +63,7 @@ void MainWindow::buildUi(const Config& config)
             "QPushButton:hover:!checked { border-color: #4b5160; }"));
     }
 
-    auto* buttonGroup = new QButtonGroup(navigation);
+    auto* buttonGroup = new QButtonGroup(m_navigation);
     buttonGroup->setExclusive(true);
     buttonGroup->addButton(m_browserButton, 0);
     buttonGroup->addButton(m_multiViewButton, 1);
@@ -70,7 +71,7 @@ void MainWindow::buildUi(const Config& config)
     navigationLayout->addWidget(m_browserButton);
     navigationLayout->addWidget(m_multiViewButton);
     navigationLayout->addStretch(1);
-    layout->addWidget(navigation);
+    layout->addWidget(m_navigation);
 
     m_stack = new QStackedWidget(central);
     m_browser = new ChannelBrowserPage(m_registry, m_catalog, config.ui.columns, m_stack);
@@ -88,6 +89,7 @@ void MainWindow::buildUi(const Config& config)
     connect(m_browser, &ChannelBrowserPage::channelAddRequested, this,
             [this](qint64 channelId) { openChannel(channelId, false); });
     connect(m_browser, &ChannelBrowserPage::channelRemoveRequested, this, &MainWindow::removeChannel);
+    connect(m_multiView, &MultiViewPage::fullscreenRequested, this, &MainWindow::setFullScreenMode);
 
     m_browserButton->setChecked(true);
     showPage(0);
@@ -178,8 +180,45 @@ void MainWindow::removeChannel(qint64 channelId)
     }
 }
 
+void MainWindow::setFullScreenMode(bool fullscreen)
+{
+    if (m_fullScreen == fullscreen) {
+        return;
+    }
+    m_fullScreen = fullscreen;
+
+    if (m_shuttingDown) {
+        return;
+    }
+
+    if (fullscreen) {
+        m_wasMaximized = isMaximized();
+        m_navigation->hide();
+        statusBar()->hide();
+        showFullScreen();
+    } else {
+        m_navigation->show();
+        statusBar()->show();
+        if (m_wasMaximized) {
+            showMaximized();
+        } else {
+            showNormal();
+        }
+    }
+}
+
+void MainWindow::keyPressEvent(QKeyEvent* event)
+{
+    if (event->key() == Qt::Key_Escape && m_multiView && m_multiView->exitFocusMode()) {
+        event->accept();
+        return;
+    }
+    QMainWindow::keyPressEvent(event);
+}
+
 void MainWindow::prepareShutdown()
 {
+    m_shuttingDown = true;
     if (m_multiView) {
         m_multiView->closeAll();
     }

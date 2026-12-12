@@ -68,6 +68,9 @@ void LayoutView::removePane(const QString& sessionId)
             next->setActive(true);
         }
     }
+    if (m_focusedSession == sessionId) {
+        m_focusedSession.clear();
+    }
 
     relayout();
     update();
@@ -79,6 +82,7 @@ void LayoutView::clearPanes()
     m_panes.clear();
     m_tree.clear();
     m_activeSession.clear();
+    m_focusedSession.clear();
 
     for (PaneWidget* pane : panes) {
         if (!pane) {
@@ -114,6 +118,22 @@ void LayoutView::setActiveSession(const QString& sessionId)
         active->setActive(true);
         active->raise();
     }
+    update();
+}
+
+void LayoutView::setFocusedPane(const QString& sessionId)
+{
+    const QString wanted = m_panes.contains(sessionId) ? sessionId : QString();
+    if (m_focusedSession == wanted) {
+        return;
+    }
+
+    m_focusedSession = wanted;
+    m_dragging = false;
+    m_hoveringHandle = false;
+    m_hoverPath.clear();
+    unsetCursor();
+    relayout();
     update();
 }
 
@@ -234,6 +254,32 @@ void LayoutView::leaveEvent(QEvent* event)
 
 void LayoutView::relayout()
 {
+    if (!m_focusedSession.isEmpty()
+        && (!m_panes.contains(m_focusedSession) || !m_tree.contains(m_focusedSession))) {
+        m_focusedSession.clear();
+    }
+
+    if (!m_focusedSession.isEmpty()) {
+        // One pane covers the workspace; the other players stay alive (decoding
+        // and audio continue) but are not drawn or laid out.
+        m_splitLines.clear();
+        const QStringList sessions = m_tree.sessions();
+        for (const QString& sessionId : sessions) {
+            PaneWidget* pane = m_panes.value(sessionId);
+            if (!pane) {
+                continue;
+            }
+            if (sessionId == m_focusedSession) {
+                pane->setGeometry(rect());
+                pane->show();
+                pane->raise();
+            } else {
+                pane->hide();
+            }
+        }
+        return;
+    }
+
     m_splitLines = m_tree.splitLines(QRectF(rect()), 7.0);
     const QStringList sessions = m_tree.sessions();
     for (const QString& sessionId : sessions) {

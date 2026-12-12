@@ -25,6 +25,12 @@ public:
     void setActiveSession(const QString& sessionId);
     bool isEmpty() const { return m_tree.isEmpty(); }
 
+    // Shows one pane over the whole workspace and hides the others. The tree
+    // and all player sessions stay untouched, so clearing the focus restores
+    // the exact previous layout. An empty id clears the focus.
+    void setFocusedPane(const QString& sessionId);
+    QString focusedPane() const { return m_focusedSession; }
+
     const LayoutTree& tree() const { return m_tree; }
 
 protected:
@@ -43,6 +49,7 @@ private:
     LayoutTree m_tree;
     QHash<QString, PaneWidget*> m_panes;
     QString m_activeSession;
+    QString m_focusedSession;
     QList<LayoutTree::SplitLine> m_splitLines;
     bool m_dragging = false;
     bool m_hoveringHandle = false;

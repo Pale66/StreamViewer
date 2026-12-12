@@ -10,6 +10,7 @@ class PlayerManager;
 class PlatformRegistry;
 class PreviewService;
 class StatusService;
+class QKeyEvent;
 class QPushButton;
 class QStackedWidget;
 
@@ -25,6 +26,9 @@ public:
     // Destroys the render surfaces before player backends are released.
     void prepareShutdown();
 
+protected:
+    void keyPressEvent(QKeyEvent* event) override;
+
 private:
     void buildUi(const Config& config);
     void wireServices();
@@ -33,6 +37,7 @@ private:
     void showPage(int index);
     void openChannel(qint64 channelId, bool switchToMultiView);
     void removeChannel(qint64 channelId);
+    void setFullScreenMode(bool fullscreen);
 
     const PlatformRegistry& m_registry;
     ChannelCatalog& m_catalog;
@@ -41,9 +46,13 @@ private:
     PreviewService& m_previewService;
 
     QStackedWidget* m_stack = nullptr;
+    QWidget* m_navigation = nullptr;
     ChannelBrowserPage* m_browser = nullptr;
     MultiViewPage* m_multiView = nullptr;
     QPushButton* m_browserButton = nullptr;
     QPushButton* m_multiViewButton = nullptr;
     int m_statusIntervalSeconds = 60;
+    bool m_fullScreen = false;
+    bool m_wasMaximized = false;
+    bool m_shuttingDown = false;
 };

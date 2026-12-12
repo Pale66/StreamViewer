@@ -105,6 +105,13 @@ void PaneWidget::buildUi()
     m_volumeSlider->setFixedWidth(80);
     m_volumeSlider->setToolTip(QStringLiteral("Volume"));
 
+    m_maximizeButton = new QPushButton(QStringLiteral("Maximize"), controls);
+    m_maximizeButton->setToolTip(
+        QStringLiteral("Fill the multi-view with this player, above the other players."));
+
+    m_fullscreenButton = new QPushButton(QStringLiteral("Full screen"), controls);
+    m_fullscreenButton->setToolTip(QStringLiteral("Show this player in screen-wide full screen."));
+
     m_disconnectButton = new QPushButton(QStringLiteral("Disconnect"), controls);
     m_disconnectButton->setStyleSheet(QStringLiteral("color: #ff6b6b;"));
 
@@ -115,6 +122,8 @@ void PaneWidget::buildUi()
     controlsLayout->addWidget(m_qualityCombo);
     controlsLayout->addWidget(m_muteButton);
     controlsLayout->addWidget(m_volumeSlider);
+    controlsLayout->addWidget(m_maximizeButton);
+    controlsLayout->addWidget(m_fullscreenButton);
     controlsLayout->addWidget(m_disconnectButton);
 
     outer->addWidget(controls);
@@ -124,6 +133,10 @@ void PaneWidget::buildUi()
     connect(m_retryButton, &QPushButton::clicked, this, [this]() { m_manager.retry(m_sessionId); });
     connect(m_disconnectButton, &QPushButton::clicked, this,
             [this]() { emit disconnectRequested(m_sessionId); });
+    connect(m_maximizeButton, &QPushButton::clicked, this,
+            [this]() { emit maximizeRequested(m_sessionId); });
+    connect(m_fullscreenButton, &QPushButton::clicked, this,
+            [this]() { emit fullscreenRequested(m_sessionId); });
 
     connect(m_qualityCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int index) {
         if (m_updating || index < 0) {
@@ -194,6 +207,20 @@ void PaneWidget::setActive(bool active)
     style()->unpolish(this);
     style()->polish(this);
     update();
+}
+
+void PaneWidget::setFocusState(bool maximized, bool fullscreen)
+{
+    m_maximizeButton->setText(maximized ? QStringLiteral("Restore") : QStringLiteral("Maximize"));
+    m_maximizeButton->setToolTip(maximized
+        ? QStringLiteral("Return to the tiled multi-view layout.")
+        : QStringLiteral("Fill the multi-view with this player, above the other players."));
+
+    m_fullscreenButton->setText(fullscreen ? QStringLiteral("Exit full screen")
+                                           : QStringLiteral("Full screen"));
+    m_fullscreenButton->setToolTip(fullscreen
+        ? QStringLiteral("Leave screen-wide full screen.")
+        : QStringLiteral("Show this player in screen-wide full screen."));
 }
 
 void PaneWidget::refresh()
