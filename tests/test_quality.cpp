@@ -1,0 +1,163 @@
+#include "core/player/stream_info.h"
+
+#include <QDateTime>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QTest>
+
+namespace {
+
+QJsonObject format(int height, double fps, qint64 tbr, const QString& url = QStringLiteral("https://example/stream"),
+                   const QString& vcodec = QStringLiteral("h264"), const QString& protocol = QStringLiteral("https"))
+{
+    QJsonObject object;
+    object.insert(QStringLiteral("height"), height);
+    object.insert(QStringLiteral("fps"), fps);
+    object.insert(QStringLiteral("tbr"), static_cast<double>(tbr));
+    object.insert(QStringLiteral("url"), url);
+    object.insert(QStringLiteral("vcodec"), vcodec);
+    object.insert(QStringLiteral("protocol"), protocol);
+    return object;
+}
+
+} // namespace
+
+class QualityTest : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void groupsFormatsByResolutionAndFrameRate();
+    void skipsUnusableFormats();
+    void findQualityMatchesCaseInsensitively();
+    void mapsQualityToSelector();
+    void mapsQualityIdToSelector();
+    void stalenessUsesExtractionTime();
+};
+
+void QualityTest::groupsFormatsByResolutionAndFrameRate()
+{
+    QJsonArray formats;
+    formats.append(format(1080, 60.0, 6000));
+    formats.append(format(1080, 60.0, 8000, QStringLiteral("https://example/high")));
+    formats.append(format(1080, 30.0, 4000));
+    formats.append(format(720, 30.0, 2500));
+    formats.append(format(480, 29.97, 1200));
+
+    const QList<QualityOption> qualities = buildQualityOptions(formats);
+    QCOMPARE(qualities.size(), 5);
+
+    QVERIFY(qualities.first().best);
+    QCOMPARE(qualities.first().id, QStringLiteral("best"));
+    QCOMPARE(qualities.first().label, QStringLiteral("Best available"));
+
+    QCOMPARE(qualities.at(1).id, QStringLiteral("1080p60"));
+    QCOMPARE(qualities.at(1).height, 1080);
+    QCOMPARE(qualities.at(1).fps, 60);
+    QCOMPARE(qualities.at(1).bitrate, qint64(8000));
+
+    QCOMPARE(qualities.at(2).id, QStringLiteral("1080p"));
+    QCOMPARE(qualities.at(3).id, QStringLiteral("720p"));
+    QCOMPARE(qualities.at(4).id, QStringLiteral("480p"));
+}
+
+void QualityTest::skipsUnusableFormats()
+{
+    QJsonArray formats;
+    formats.append(format(1080, 30.0, 4000, QStringLiteral("https://example/video")));
+    formats.append(format(1080, 30.0, 9000, QString(), QStringLiteral("h264")));
+    formats.append(format(1080, 30.0, 9000, QStringLiteral("https://example/audio"), QStringLiteral("none")));
+    formats.append(format(0, 30.0, 9000));
+    formats.append(format(720, 30.0, 2000, QStringLiteral("https://example/mhtml"), QStringLiteral("h264"),
+                          QStringLiteral("mhtml")));
+    formats.append(format(720, 30.0, 2000, QStringLiteral("https://example/none"), QStringLiteral("h264"),
+                          QStringLiteral("none")));
+
+    const QList<QualityOption> qualities = buildQualityOptions(formats);
+    QCOMPARE(qualities.size(), 2);
+    QCOMPARE(qualities.at(1).id, QStringLiteral("1080p"));
+}
+
+void QualityTest::findQualityMatchesCaseInsensitively()
+{
+    QList<QualityOption> qualities;
+    QualityOption best;
+    best.id = QStringLiteral("best");
+    best.best = true;
+    QualityOption high;
+    high.id = QStringLiteral("1080p60");
+    high.height = 1080;
+    high.fps = 60;
+    qualities << best << high;
+
+    QVERIFY(findQuality(qualities, QStringLiteral("BEST")) != nullptr);
+    QVERIFY(findQuality(qualities, QStringLiteral("1080P60")) != nullptr);
+    QCOMPARE(findQuality(qualities, QStringLiteral("1080P60"))->height, 1080);
+    QVERIFY(findQuality(qualities, QStringLiteral("720p")) == nullptr);
+}
+
+void QualityTest::mapsQualityToSelector()
+{
+    QualityOption best;
+    best.best = true;
+    QCOMPARE(formatSelector(best), QStringLiteral("bv*+ba/b"));
+
+    QualityOption high;
+    high.id = QStringLiteral("1080p60");
+    high.height = 1080;
+    high.fps = 60;
+    const QString highSelector = formatSelector(high);
+    QVERIFY(highSelector.contains(QStringLiteral("height=1080")));
+    QVERIFY(highSelector.contains(QStringLiteral("fps>=45")));
+
+    QualityOption low;
+    low.id = QStringLiteral("720p");
+    low.height = 720;
+    low.fps = 30;
+    const QString lowSelector = formatSelector(low);
+    QVERIFY(lowSelector.contains(QStringLiteral("height=720")));
+    QVERIFY(lowSelector.contains(QStringLiteral("fps<45")));
+
+    const QList<QualityOption> qualities {best, high};
+    QCOMPARE(formatSelectorForId(qualities, QStringLiteral("best")), formatSelector(best));
+    QCOMPARE(formatSelectorForId(qualities, QStringLiteral("1080p60")), formatSelector(high));
+    QCOMPARE(formatSelectorForId(qualities, QStringLiteral("720p")), formatSelector(best));
+}
+
+void QualityTest::mapsQualityIdToSelector()
+{
+    const QString bestSelector = QStringLiteral("bv*+ba/b");
+    QCOMPARE(formatSelectorForQualityId(QStringLiteral("best")), bestSelector);
+    QCOMPARE(formatSelectorForQualityId(QString()), bestSelector);
+    QCOMPARE(formatSelectorForQualityId(QStringLiteral("not-a-quality")), bestSelector);
+
+    const QString high = formatSelectorForQualityId(QStringLiteral("1080p60"));
+    QVERIFY(high.contains(QStringLiteral("height=1080")));
+    QVERIFY(high.contains(QStringLiteral("fps>=45")));
+
+    const QString low = formatSelectorForQualityId(QStringLiteral("480p"));
+    QVERIFY(low.contains(QStringLiteral("height=480")));
+    QVERIFY(low.contains(QStringLiteral("fps<45")));
+}
+
+void QualityTest::stalenessUsesExtractionTime()
+{
+    const QDateTime now = QDateTime::fromString(QStringLiteral("2026-12-11T12:00:00Z"), Qt::ISODate);
+    QVERIFY(now.isValid());
+
+    StreamInfo stream;
+    QVERIFY(isStreamUrlStale(stream, 10, now));
+
+    stream.extractedAt = now.addSecs(-5 * 60);
+    QVERIFY(!isStreamUrlStale(stream, 10, now));
+
+    stream.extractedAt = now.addSecs(-10 * 60);
+    QVERIFY(isStreamUrlStale(stream, 10, now));
+
+    stream.extractedAt = now.addSecs(-60);
+    QVERIFY(isStreamUrlStale(stream, 1, now));
+}
+
+QTEST_GUILESS_MAIN(QualityTest)
+
+#include "test_quality.moc"

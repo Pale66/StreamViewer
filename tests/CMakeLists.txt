@@ -1,0 +1,37 @@
+# Qt Test targets. Not part of the shipped portable package.
+
+find_package(Qt6 6.12 REQUIRED COMPONENTS Test)
+
+get_target_property(_qt_core_imported Qt6::Core IMPORTED_LOCATION)
+if(NOT _qt_core_imported)
+    get_target_property(_qt_core_imported Qt6::Core IMPORTED_LOCATION_DEBUG)
+endif()
+get_filename_component(QT_RUNTIME_BIN "${_qt_core_imported}" DIRECTORY)
+
+set(STREAMVIEWER_TESTS
+    test_platform
+    test_layout
+    test_quality
+    test_channel
+    test_config
+    test_database
+    test_player_manager
+)
+
+foreach(test_name IN LISTS STREAMVIEWER_TESTS)
+    qt_add_executable(${test_name} "${test_name}.cpp")
+    target_link_libraries(${test_name} PRIVATE streamviewer_core Qt6::Test)
+
+    add_custom_command(TARGET ${test_name} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${MPV_ROOT}/libmpv-2.dll" "$<TARGET_FILE_DIR:${test_name}>"
+        VERBATIM
+    )
+
+    add_test(NAME ${test_name} COMMAND ${test_name})
+    set_tests_properties(${test_name} PROPERTIES
+        ENVIRONMENT_MODIFICATION
+            "PATH=path_list_prepend:${QT_RUNTIME_BIN}"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    )
+endforeach()

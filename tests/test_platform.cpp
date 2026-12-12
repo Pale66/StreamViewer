@@ -1,0 +1,132 @@
+#include "core/channel/channel.h"
+#include "core/platform/platform_registry.h"
+
+#include <QTest>
+
+class PlatformTest : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void twitchChannelUrls();
+    void kickChannelUrls();
+    void youtubeChannelUrls();
+    void invalidUrls();
+    void platformRegistryRecognizes();
+    void channelIdentity();
+};
+
+void PlatformTest::twitchChannelUrls()
+{
+    PlatformRegistry registry;
+
+    const auto parsed = registry.parse(QStringLiteral("https://www.twitch.tv/SomeStreamer"));
+    QVERIFY(parsed.has_value());
+    QCOMPARE(parsed->platformId, QStringLiteral("twitch"));
+    QCOMPARE(parsed->platformChannelId, QStringLiteral("somestreamer"));
+    QCOMPARE(parsed->displayName, QStringLiteral("SomeStreamer"));
+    QCOMPARE(parsed->canonicalUrl, QStringLiteral("https://www.twitch.tv/somestreamer"));
+    QCOMPARE(parsed->probeUrl, parsed->canonicalUrl);
+    QVERIFY(parsed->thumbnailUrl.contains(QStringLiteral("somestreamer")));
+
+    const auto bare = registry.parse(QStringLiteral("twitch.tv/another_name"));
+    QVERIFY(bare.has_value());
+    QCOMPARE(bare->platformChannelId, QStringLiteral("another_name"));
+}
+
+void PlatformTest::kickChannelUrls()
+{
+    PlatformRegistry registry;
+
+    const auto parsed = registry.parse(QStringLiteral("https://kick.com/Some-Channel"));
+    QVERIFY(parsed.has_value());
+    QCOMPARE(parsed->platformId, QStringLiteral("kick"));
+    QCOMPARE(parsed->platformChannelId, QStringLiteral("some-channel"));
+    QCOMPARE(parsed->canonicalUrl, QStringLiteral("https://kick.com/some-channel"));
+}
+
+void PlatformTest::youtubeChannelUrls()
+{
+    PlatformRegistry registry;
+
+    const auto handle = registry.parse(QStringLiteral("https://www.youtube.com/@SomeHandle"));
+    QVERIFY(handle.has_value());
+    QCOMPARE(handle->platformId, QStringLiteral("youtube"));
+    QCOMPARE(handle->platformChannelId, QStringLiteral("handle:somehandle"));
+    QCOMPARE(handle->canonicalUrl, QStringLiteral("https://www.youtube.com/@SomeHandle"));
+    QCOMPARE(handle->probeUrl, QStringLiteral("https://www.youtube.com/@SomeHandle/live"));
+
+    const auto channel = registry.parse(QStringLiteral("youtube.com/channel/UCabcDEF123"));
+    QVERIFY(channel.has_value());
+    QCOMPARE(channel->platformChannelId, QStringLiteral("channel:UCabcDEF123"));
+
+    const auto custom = registry.parse(QStringLiteral("https://youtube.com/c/SomeName"));
+    QVERIFY(custom.has_value());
+    QCOMPARE(custom->platformChannelId, QStringLiteral("c:SomeName"));
+
+    const auto user = registry.parse(QStringLiteral("https://youtube.com/user/olduser"));
+    QVERIFY(user.has_value());
+    QCOMPARE(user->platformChannelId, QStringLiteral("user:olduser"));
+
+    const auto watch = registry.parse(QStringLiteral("https://www.youtube.com/watch?v=abcdefghijk"));
+    QVERIFY(watch.has_value());
+    QCOMPARE(watch->platformChannelId, QStringLiteral("video:abcdefghijk"));
+    QVERIFY(watch->thumbnailUrl.contains(QStringLiteral("abcdefghijk")));
+
+    const auto shortUrl = registry.parse(QStringLiteral("https://youtu.be/abcdefghijk"));
+    QVERIFY(shortUrl.has_value());
+    QCOMPARE(shortUrl->platformChannelId, QStringLiteral("video:abcdefghijk"));
+
+    const auto live = registry.parse(QStringLiteral("https://www.youtube.com/live/abcdefghijk"));
+    QVERIFY(live.has_value());
+    QCOMPARE(live->platformChannelId, QStringLiteral("video:abcdefghijk"));
+
+    const IPlatformAdapter* adapter = registry.adapterForId(QStringLiteral("youtube"));
+    QVERIFY(adapter != nullptr);
+    QVERIFY(adapter->prefersPagePlayback());
+}
+
+void PlatformTest::invalidUrls()
+{
+    PlatformRegistry registry;
+
+    QVERIFY(!registry.parse(QString()).has_value());
+    QVERIFY(!registry.parse(QStringLiteral("https://example.com/somechannel")).has_value());
+    QVERIFY(!registry.parse(QStringLiteral("https://www.twitch.tv/directory")).has_value());
+    QVERIFY(!registry.parse(QStringLiteral("https://www.twitch.tv/videos/123456")).has_value());
+    QVERIFY(!registry.parse(QStringLiteral("https://kick.com/browse")).has_value());
+    QVERIFY(!registry.parse(QStringLiteral("https://www.youtube.com/")).has_value());
+    QVERIFY(!registry.parse(QStringLiteral("ftp://twitch.tv/name")).has_value());
+    QVERIFY(!registry.parse(QStringLiteral("javascript:alert(1)")).has_value());
+}
+
+void PlatformTest::platformRegistryRecognizes()
+{
+    PlatformRegistry registry;
+
+    QCOMPARE(registry.platformIds().size(), 3);
+    QVERIFY(registry.adapterForId(QStringLiteral("TWITCH")) != nullptr);
+    QVERIFY(registry.adapterForId(QStringLiteral("kick")) != nullptr);
+    QVERIFY(registry.adapterForId(QStringLiteral("youtube")) != nullptr);
+    QVERIFY(registry.adapterForId(QStringLiteral("vimeo")) == nullptr);
+}
+
+void PlatformTest::channelIdentity()
+{
+    Channel first;
+    first.platformId = QStringLiteral("twitch");
+    first.platformChannelId = QStringLiteral("name");
+
+    Channel second = first;
+    QVERIFY(sameChannelIdentity(first, second));
+
+    second.platformId = QStringLiteral("TWITCH");
+    QVERIFY(sameChannelIdentity(first, second));
+
+    second.platformChannelId = QStringLiteral("other");
+    QVERIFY(!sameChannelIdentity(first, second));
+}
+
+QTEST_GUILESS_MAIN(PlatformTest)
+
+#include "test_platform.moc"
