@@ -11,39 +11,6 @@ documented in [README.md](README.md); keep them there instead of duplicating the
 - Recording, clip export, rewind, and stream archival are **out of scope**.
 - The user-facing UI, all source comments, and all documentation are written in **English**.
 
-## Fixed v1 decisions
-
-These decisions are settled. Do not re-litigate them while implementing; raise a question only if a new, concrete requirement invalidates one of them.
-
-| Area | Decision |
-| --- | --- |
-| Scope | Browsing and watching only. No recording, export, or DVR buffering. |
-| Distribution | Portable, self-contained folder. No dependencies on anything installed in the OS. |
-| Previews | Platform thumbnail URL as the primary path; an FFmpeg single-frame capture as fallback. |
-| Online status | Periodic `yt-dlp` probing. No platform API keys, no OAuth. |
-| Multi-view layout | Custom split-tree layout manager. No widget reparenting of render surfaces. |
-| Channel management | Add and remove. No duplicate playback: opening an already-open channel focuses its pane. |
-| Persistence | Channel list only (SQLite). Multi-view state is not persisted. |
-| Pane count | No hard limit in v1. |
-| Audio | All panes play audio simultaneously; volume and mute are independent per pane. |
-| Audio focus / solo | Out of scope. |
-| Toolchain | Visual Studio 2022 Build Tools 17.x with MSVC v143; Qt 6.12.1 `win64_msvc2022_64`. |
-| Settings | No settings dialog. A `config.ini` file with documented defaults is enough. |
-| Tests | Qt Test. |
-| UI language | English. |
-
-## Non-goals for v1
-
-- Recording, clip export, stream archival, rewind.
-- Platform API keys, OAuth, account login, subscription/follower state.
-- Authentication UI. Only the extension point for cookies described below.
-- Audio focus / solo / "listen to one pane" modes.
-- Settings dialog.
-- Duplicate playback of the same channel in several panes.
-- Automatic restoration or auto-start of playback on application launch.
-- Embedded webview or browser engine.
-- Internationalization beyond English.
-- CI pipeline.
 
 ## Architecture
 
