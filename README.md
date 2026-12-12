@@ -110,7 +110,7 @@ The `dev` preset uses the Visual Studio 2022 generator and resolves Qt and libmp
 pwsh -File tools/package.ps1
 ```
 
-The script copies the executable into `dist/StreamViewer-Release/`, runs `windeployqt --compiler-runtime`, and bundles `libmpv-2.dll`, `ffmpeg.exe`, and `yt-dlp.exe`. It warns if `vcruntime140.dll`, `vcruntime140_1.dll`, or `msvcp140.dll` are missing, because the package would then fail on a clean machine. The result must be verified on a clean Windows VM before a milestone is considered done.
+The script copies the executable into `dist/StreamViewer-Release/`, runs `windeployqt --compiler-runtime`, bundles `libmpv-2.dll`, `ffmpeg.exe`, and `yt-dlp.exe`, and copies the required Visual C++ runtime DLLs from the Visual Studio redistributable folder when `windeployqt` cannot locate them. Packaging fails if those DLLs are still missing, because the package would not start on a clean machine. The result must be verified on a clean Windows VM before a milestone is considered done.
 
 ## Configuration
 
