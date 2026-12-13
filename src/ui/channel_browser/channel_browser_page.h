@@ -12,6 +12,8 @@ class PlatformRegistry;
 class QGridLayout;
 class QLabel;
 class QLineEdit;
+class QScrollArea;
+class QShowEvent;
 
 // Channel browser used both as the full page and as a one-column sidebar.
 class ChannelBrowserPage final : public QWidget
@@ -42,8 +44,13 @@ signals:
     // Emitted by the sidebar-only expand button.
     void expandRequested();
 
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+    void showEvent(QShowEvent* event) override;
+
 private:
     void rebuildTiles();
+    void updateTileSizes();
     void submitUrl();
     void showNotice(const QString& message, bool error);
     void showContextMenu(qint64 channelId, const QPoint& globalPosition);
@@ -55,6 +62,7 @@ private:
 
     QLineEdit* m_urlInput = nullptr;
     QLabel* m_notice = nullptr;
+    QScrollArea* m_scrollArea = nullptr;
     QWidget* m_scrollContent = nullptr;
     QGridLayout* m_grid = nullptr;
     QLabel* m_emptyLabel = nullptr;

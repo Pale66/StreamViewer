@@ -19,14 +19,15 @@ namespace {
 constexpr qreal kPreviewAspectRatio = 16.0 / 9.0;
 
 // A label whose height is always derived from its width, keeping previews at
-// a strict 16:9 ratio while the grid or sidebar is resized.
+// a strict 16:9 ratio. The browser page drives the exact size through
+// ChannelTile::fitToWidth so the surrounding grid can compute row heights.
 class PreviewLabel final : public QLabel
 {
 public:
     explicit PreviewLabel(QWidget* parent = nullptr)
         : QLabel(parent)
     {
-        QSizePolicy policy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        QSizePolicy policy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         policy.setHeightForWidth(true);
         setSizePolicy(policy);
     }
@@ -145,6 +146,26 @@ void ChannelTile::setChannel(const Channel& channel)
                                channel.online ? QStringLiteral("online") : QStringLiteral("offline")));
     setAccessibleDescription(QStringLiteral("Press Enter to open in Player. "
                                             "Use the add button to open it without switching views."));
+
+    refreshPreview();
+}
+
+void ChannelTile::fitToWidth(int width)
+{
+    width = qMax(1, width);
+    const int previewHeight = qMax(1, qRound(width / kPreviewAspectRatio));
+    m_previewLabel->setFixedSize(width, previewHeight);
+
+    // The tile height follows from the fixed preview plus the info block, so
+    // the surrounding grid reserves exactly the space a 16:9 preview needs.
+    if (QLayout* tileLayout = layout()) {
+        tileLayout->invalidate();
+        tileLayout->activate();
+        const int tileHeight = tileLayout->sizeHint().height();
+        setFixedSize(width, qMax(tileHeight, previewHeight));
+    } else {
+        setFixedWidth(width);
+    }
 
     refreshPreview();
 }

@@ -5,6 +5,7 @@
 #include "ui/channel_browser/channel_tile.h"
 
 #include <QClipboard>
+#include <QEvent>
 #include <QGridLayout>
 #include <QGuiApplication>
 #include <QHBoxLayout>
@@ -17,6 +18,8 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSet>
+#include <QShowEvent>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -98,6 +101,8 @@ ChannelBrowserPage::ChannelBrowserPage(const PlatformRegistry& registry, Channel
     auto* scrollArea = new QScrollArea(this);
     scrollArea->setWidgetResizable(true);
     scrollArea->setFrameShape(QFrame::NoFrame);
+    m_scrollArea = scrollArea;
+    scrollArea->viewport()->installEventFilter(this);
 
     m_scrollContent = new QWidget(scrollArea);
     m_grid = new QGridLayout(m_scrollContent);
@@ -142,6 +147,20 @@ ChannelBrowserPage::ChannelBrowserPage(const PlatformRegistry& registry, Channel
     connect(m_urlInput, &QLineEdit::returnPressed, this, &ChannelBrowserPage::submitUrl);
 
     rebuildTiles();
+}
+
+bool ChannelBrowserPage::eventFilter(QObject* watched, QEvent* event)
+{
+    if (m_scrollArea && watched == m_scrollArea->viewport() && event->type() == QEvent::Resize) {
+        updateTileSizes();
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
+void ChannelBrowserPage::showEvent(QShowEvent* event)
+{
+    QWidget::showEvent(event);
+    QTimer::singleShot(0, this, &ChannelBrowserPage::updateTileSizes);
 }
 
 void ChannelBrowserPage::setChannels(const QList<Channel>& sortedChannels)
@@ -268,8 +287,27 @@ void ChannelBrowserPage::rebuildTiles()
         ++index;
     }
 
-    for (int column = 0; column < m_columns; ++column) {
-        m_grid->setColumnStretch(column, 1);
+    // Geometry is only final after the scroll area has laid out its viewport.
+    QTimer::singleShot(0, this, &ChannelBrowserPage::updateTileSizes);
+}
+
+void ChannelBrowserPage::updateTileSizes()
+{
+    if (!m_scrollArea || !m_grid || m_tiles.isEmpty()) {
+        return;
+    }
+
+    const int available = m_scrollArea->viewport()->width();
+    if (available <= 0) {
+        return;
+    }
+
+    const int spacing = m_grid->horizontalSpacing();
+    const int width = qMax(120, (available - spacing * (m_columns - 1)) / m_columns);
+    for (ChannelTile* tile : std::as_const(m_tiles)) {
+        if (tile) {
+            tile->fitToWidth(width);
+        }
     }
 }
 

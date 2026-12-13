@@ -23,6 +23,8 @@ public:
     explicit ChannelTile(QWidget* parent = nullptr);
 
     void setChannel(const Channel& channel);
+    // Sizes the tile so the preview keeps a strict 16:9 box at this width.
+    void fitToWidth(int width);
     void setPreview(const QImage& image);
     void setAvatar(const QImage& image);
     void clearPreview();
