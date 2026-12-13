@@ -5,16 +5,19 @@
 #include "players/mpv/mpv_backend.h"
 #include "players/mpv/mpv_render_widget.h"
 
+#include <QAbstractItemView>
 #include <QApplication>
 #include <QComboBox>
 #include <QCursor>
 #include <QEvent>
 #include <QGridLayout>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
 #include <QPainter>
 #include <QPixmap>
+#include <QScreen>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QStyle>
@@ -28,6 +31,8 @@ constexpr int kControlIconSize = 16;
 constexpr int kOverlayIconSize = 22;
 // Delay before the control bar hides after the pointer leaves it.
 constexpr int kControlsHideDelayMs = 2000;
+// Gap between the quality flyout and the control bar it opens above.
+constexpr int kQualityPopupGap = 2;
 
 QColor controlIconColor()
 {
@@ -109,6 +114,55 @@ QToolButton* createControlButton(QWidget* parent, const QString& name, const QIc
     button->setToolTip(tooltip);
     return button;
 }
+
+// Quality selector whose flyout opens upward: the last item always sits just
+// above the pane control bar, so the list can never run off the bottom of the
+// screen and never hides the control it belongs to.
+class QualityComboBox final : public QComboBox
+{
+public:
+    QualityComboBox(QWidget* anchor, QWidget* parent)
+        : QComboBox(parent)
+        , m_anchor(anchor)
+    {
+    }
+
+    void showPopup() override
+    {
+        QComboBox::showPopup();
+
+        QAbstractItemView* popupView = view();
+        QWidget* popup = popupView ? popupView->window() : nullptr;
+        if (!popup || popup == this || !m_anchor) {
+            return;
+        }
+
+        const QRect anchorRect(m_anchor->mapToGlobal(QPoint(0, 0)), m_anchor->size());
+        const QScreen* popupScreen = QGuiApplication::screenAt(anchorRect.center());
+        if (!popupScreen) {
+            popupScreen = screen();
+        }
+        const QRect available = popupScreen ? popupScreen->availableGeometry() : QRect();
+
+        QRect popupRect = popup->geometry();
+        const int comboLeft = mapToGlobal(QPoint(0, 0)).x();
+        // Bottom-anchored above the bar, then clamped so nothing leaves the screen.
+        int top = anchorRect.top() - kQualityPopupGap - popupRect.height();
+        int left = comboLeft;
+        if (available.isValid()) {
+            const int maxTop = qMax(available.top(), available.bottom() - popupRect.height() + 1);
+            const int maxLeft = qMax(available.left(), available.right() - popupRect.width() + 1);
+            top = qBound(available.top(), top, maxTop);
+            left = qBound(available.left(), left, maxLeft);
+        }
+
+        popupRect.moveTo(left, top);
+        popup->setGeometry(popupRect);
+    }
+
+private:
+    QWidget* m_anchor = nullptr;
+};
 
 } // namespace
 
@@ -219,7 +273,7 @@ void PaneWidget::buildUi()
     m_stateLabel = new QLabel(controls);
     m_stateLabel->setStyleSheet(QStringLiteral("color: #9aa0ab; background: transparent;"));
 
-    m_qualityCombo = new QComboBox(controls);
+    m_qualityCombo = new QualityComboBox(controls /*popup anchor*/, controls);
     m_qualityCombo->setMinimumContentsLength(8);
     m_qualityCombo->setToolTip(QStringLiteral("Stream quality"));
 
