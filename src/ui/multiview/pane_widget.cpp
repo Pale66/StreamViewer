@@ -5,7 +5,9 @@
 #include "players/mpv/mpv_backend.h"
 #include "players/mpv/mpv_render_widget.h"
 
+#include <QApplication>
 #include <QComboBox>
+#include <QCursor>
 #include <QEvent>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -147,6 +149,13 @@ void PaneWidget::buildUi()
     videoLayout->setContentsMargins(0, 0, 0, 0);
     videoLayout->setSpacing(0);
 
+    m_controls = new QWidget(m_videoArea);
+    m_controls->setObjectName(QStringLiteral("paneControls"));
+    m_controls->setStyleSheet(QStringLiteral("QWidget#paneControls { background: rgba(16, 18, 22, 205); }"));
+    m_controls->setAttribute(Qt::WA_StyledBackground, true);
+    m_controls->setVisible(false);
+    QWidget* controls = m_controls;
+
     m_statusOverlay = new QWidget(m_videoArea);
     m_statusOverlay->setStyleSheet(QStringLiteral("background: rgba(10, 12, 16, 200);"));
     auto* overlayLayout = new QVBoxLayout(m_statusOverlay);
@@ -175,8 +184,6 @@ void PaneWidget::buildUi()
 
     outer->addWidget(m_videoArea, 1);
 
-    auto* controls = new QWidget(this);
-    controls->setStyleSheet(QStringLiteral("background: #1b1e24;"));
     auto* controlsLayout = new QHBoxLayout(controls);
     controlsLayout->setContentsMargins(6, 4, 6, 4);
     controlsLayout->setSpacing(6);
@@ -244,7 +251,8 @@ void PaneWidget::buildUi()
     controlsLayout->addWidget(m_fullscreenButton);
     controlsLayout->addWidget(m_disconnectButton);
 
-    outer->addWidget(controls);
+    videoLayout->addWidget(m_controls, 0, 0, Qt::AlignBottom);
+    m_controls->raise();
 
     connect(m_playButton, &QToolButton::clicked, this, [this]() { m_manager.play(m_sessionId); });
     connect(m_pauseButton, &QToolButton::clicked, this, [this]() { m_manager.pause(m_sessionId); });
@@ -281,9 +289,7 @@ void PaneWidget::buildUi()
         updateMuteAppearance(muted);
     });
 
-    m_videoArea->installEventFilter(this);
-    m_statusOverlay->installEventFilter(this);
-    m_statusText->installEventFilter(this);
+    installHoverTracking(m_videoArea);
 }
 
 void PaneWidget::ensureRenderSurface()
@@ -296,6 +302,7 @@ void PaneWidget::ensureRenderSurface()
     auto* mpv = dynamic_cast<MpvBackend*>(backend);
     if (!mpv || !mpv->handle()) {
         m_statusOverlay->raise();
+        m_controls->raise();
         return;
     }
 
@@ -305,6 +312,33 @@ void PaneWidget::ensureRenderSurface()
     m_render->show();
     m_render->installEventFilter(this);
     m_statusOverlay->raise();
+    m_controls->raise();
+}
+
+// The control bar is an overlay, so hover state must be tracked on the pane
+// itself and on every widget covering it; a plain enter/leave on the pane
+// never fires because its children take the pointer.
+void PaneWidget::installHoverTracking(QWidget* widget)
+{
+    if (!widget) {
+        return;
+    }
+    widget->installEventFilter(this);
+    const auto children = widget->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly);
+    for (QWidget* child : children) {
+        installHoverTracking(child);
+    }
+}
+
+void PaneWidget::setControlsVisible(bool visible)
+{
+    if (m_controls->isVisible() == visible) {
+        return;
+    }
+    m_controls->setVisible(visible);
+    if (visible) {
+        m_controls->raise();
+    }
 }
 
 void PaneWidget::releaseRenderSurface()
@@ -469,13 +503,33 @@ void PaneWidget::setStateMessage(const QString& message, bool showRetry)
     m_retryButton->setVisible(visible && showRetry);
     if (visible) {
         m_statusOverlay->raise();
+        m_controls->raise();
     }
 }
 
 bool PaneWidget::eventFilter(QObject* watched, QEvent* event)
 {
-    if (event->type() == QEvent::MouseButtonPress) {
-        emit activated(m_sessionId);
+    switch (event->type()) {
+    case QEvent::Enter:
+        setControlsVisible(true);
+        break;
+    case QEvent::Leave: {
+        const bool inside = rect().contains(mapFromGlobal(QCursor::pos()));
+        if (!inside && !QApplication::activePopupWidget()) {
+            setControlsVisible(false);
+        }
+        break;
+    }
+    case QEvent::MouseButtonPress: {
+        auto* widget = qobject_cast<QWidget*>(watched);
+        const bool onControls = widget && (widget == m_controls || m_controls->isAncestorOf(widget));
+        if (!onControls) {
+            emit activated(m_sessionId);
+        }
+        break;
+    }
+    default:
+        break;
     }
     return QFrame::eventFilter(watched, event);
 }

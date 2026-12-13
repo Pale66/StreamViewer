@@ -43,6 +43,8 @@ protected:
 private:
     void buildUi();
     void ensureRenderSurface();
+    void installHoverTracking(QWidget* widget);
+    void setControlsVisible(bool visible);
     void updateQualityChoices();
     void updateMuteAppearance(bool muted);
     void setStateMessage(const QString& message, bool showRetry);
@@ -52,6 +54,7 @@ private:
     Channel m_channel;
 
     QWidget* m_videoArea = nullptr;
+    QWidget* m_controls = nullptr;
     QWidget* m_statusOverlay = nullptr;
     QLabel* m_statusText = nullptr;
     MpvRenderWidget* m_render = nullptr;
