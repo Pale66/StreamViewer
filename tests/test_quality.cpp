@@ -51,7 +51,7 @@ void QualityTest::groupsFormatsByResolutionAndFrameRate()
 
     QVERIFY(qualities.first().best);
     QCOMPARE(qualities.first().id, QStringLiteral("best"));
-    QCOMPARE(qualities.first().label, QStringLiteral("Best available"));
+    QCOMPARE(qualities.first().label, QStringLiteral("Best"));
 
     QCOMPARE(qualities.at(1).id, QStringLiteral("1080p60"));
     QCOMPARE(qualities.at(1).height, 1080);

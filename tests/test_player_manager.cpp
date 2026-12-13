@@ -36,7 +36,7 @@ StreamInfo makeStream(qint64 ageSeconds = 0)
 
     QualityOption best;
     best.id = QStringLiteral("best");
-    best.label = QStringLiteral("Best available");
+    best.label = QStringLiteral("Best");
     best.best = true;
 
     QualityOption high;

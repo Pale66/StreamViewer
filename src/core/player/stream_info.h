@@ -40,7 +40,7 @@ struct StreamParseResult
 };
 
 // Groups formats by resolution and meaningful frame-rate difference, keeps the
-// best bitrate per group, and always puts "Best available" first.
+// best bitrate per group, and always puts "Best" first.
 QList<QualityOption> buildQualityOptions(const QJsonArray& formats);
 
 const QualityOption* findQuality(const QList<QualityOption>& qualities, const QString& id);

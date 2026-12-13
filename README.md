@@ -36,7 +36,7 @@ The application is implemented end to end and the unit tests pass locally. Remai
 - **Maximize** fills the Player page with one pane, above the other panes, while the application window keeps its normal size. **Full screen** shows that pane in screen-wide full screen, hiding the window chrome and navigation bar.
 - Both focus modes are presentation-only: the other streams keep decoding and playing audio, and restoring returns to the exact previous layout. Use the same button or Escape to return to the tiled view; Escape exits full screen first, then the maximized mode.
 - **Pause** keeps the stream loaded and resumes instantly. **Stop** ends the current playback completely while keeping the pane; **Play** afterwards reloads the resolved stream. **Restart** stops the stream and resolves it again from scratch. **Disconnect** removes the pane and releases its player resources.
-- Quality choices come from the formats reported by `yt-dlp` for that stream, grouped by resolution and frame rate (for example `1080p60`, `720p`, `480p`), with a "Best available" default. Changing quality re-initializes only that pane.
+- Quality choices come from the formats reported by `yt-dlp` for that stream, grouped by resolution and frame rate (for example `1080p60`, `720p`, `480p`), with a "Best" default. Changing quality re-initializes only that pane.
 - Volume and mute are independent per pane; all panes can play audio at the same time.
 - Loading, playing, paused, stopped, unavailable, and error states are shown in the pane. Errors offer a retry action and do not affect other streams.
 - The Player page starts empty on every launch; its layout and state are not persisted.

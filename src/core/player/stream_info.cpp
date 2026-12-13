@@ -113,7 +113,7 @@ QList<QualityOption> buildQualityOptions(const QJsonArray& formats)
 
     QualityOption best;
     best.id = QStringLiteral("best");
-    best.label = QStringLiteral("Best available");
+    best.label = QStringLiteral("Best");
     best.best = true;
     result.prepend(best);
 
