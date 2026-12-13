@@ -15,7 +15,7 @@ The application is implemented end to end and the unit tests pass locally. Remai
 ### Channel browser
 
 - Saved channels are shown in a tile grid in the full-page browser, two columns by default; the column count is configurable.
-- The **Channel Browser** button opens a resizable, one-column sidebar next to the Player. The icon-only button at the bottom of the sidebar opens the full-page browser.
+- The **Channel Browser** button opens a resizable, one-column sidebar to the left of the Player. The icon-only button at the bottom of the sidebar opens the full-page browser, where the **Player** button returns to the Player page.
 - Sorting is deterministic: online channels first, then channel name (case-insensitive), then platform, then channel ID.
 - Each tile shows a 16:9 preview area, the channel name, the platform, and an online/offline indicator.
 - Online channels show the live preview. Offline channels show the platform profile avatar when it can be resolved, otherwise a generated placeholder image.
@@ -51,7 +51,7 @@ The application is implemented end to end and the unit tests pass locally. Remai
 
 ### View independence
 
-- The channel browser and the Player page are independent views over shared services. The sidebar next to the Player is the same browser in a one-column layout.
+- The channel browser and the Player page are independent views over shared services. The sidebar to the left of the Player is the same browser in a one-column layout.
 - Switching to the channel browser does not stop, pause, mute, or recreate active streams; audio continues from the Player page.
 - When the Player page is hidden, rendering stops but decoding and audio keep running. Returning to the Player page resumes rendering. If the OpenGL context was lost, the render context is recreated without restarting playback.
 

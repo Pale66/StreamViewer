@@ -27,7 +27,7 @@ documented in [README.md](README.md); keep them there instead of duplicating the
 
 ### Channel browser
 
-- The **Channel Browser** navigation button toggles a resizable, one-column sidebar next to the Player. The full-page browser remains available from an icon-only expand button at the bottom of the sidebar.
+- The **Channel Browser** navigation button toggles a resizable, one-column sidebar to the left of the Player. The full-page browser remains available from an icon-only expand button at the bottom of the sidebar, and the **Player** navigation button is shown only in the full-page browser.
 - Show all saved channels in a grid in the full page, two columns by default; keep the column count configurable. The sidebar always uses one column.
 - Sort deterministically: online first, then channel name case-insensitively, then platform, then channel ID.
 - Each tile shows a preview image, channel name, platform, and online/offline state.

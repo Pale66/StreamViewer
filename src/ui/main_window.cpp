@@ -84,11 +84,11 @@ void MainWindow::buildUi(const Config& config)
     m_contentSplitter = new QSplitter(Qt::Horizontal, central);
     m_contentSplitter->setObjectName(QStringLiteral("contentSplitter"));
     m_contentSplitter->setChildrenCollapsible(false);
-    m_contentSplitter->addWidget(m_stack);
     m_contentSplitter->addWidget(m_sidebar);
-    m_contentSplitter->setStretchFactor(0, 1);
-    m_contentSplitter->setStretchFactor(1, 0);
-    m_contentSplitter->setSizes({1000, 340});
+    m_contentSplitter->addWidget(m_stack);
+    m_contentSplitter->setStretchFactor(0, 0);
+    m_contentSplitter->setStretchFactor(1, 1);
+    m_contentSplitter->setSizes({340, 1000});
     layout->addWidget(m_contentSplitter, 1);
 
     setCentralWidget(central);
@@ -164,7 +164,8 @@ void MainWindow::showPlayerPage()
     m_stack->setCurrentWidget(m_multiView);
     m_sidebar->setVisible(m_sidebarVisible);
     m_browserButton->setChecked(m_sidebarVisible);
-    m_multiViewButton->setChecked(true);
+    m_multiViewButton->hide();
+    m_multiViewButton->setChecked(false);
     updatePreviewActivity();
 }
 
@@ -173,6 +174,7 @@ void MainWindow::showFullBrowser()
     m_stack->setCurrentWidget(m_browser);
     m_sidebar->hide();
     m_browserButton->setChecked(true);
+    m_multiViewButton->show();
     m_multiViewButton->setChecked(false);
     updatePreviewActivity();
 }
