@@ -46,23 +46,33 @@ signals:
     // Emitted only when there is no cached image for the channel.
     void previewUnavailable(qint64 channelId);
 
+    // Offline channels have no live frame, so the service looks up the
+    // platform profile image instead. The UI falls back to a generated
+    // placeholder when the avatar is unavailable.
+    void avatarReady(qint64 channelId, const QImage& image);
+    void avatarUnavailable(qint64 channelId);
+
 private:
     enum class Stage {
         Idle,
         Resolving,
         CapturingNetwork,
         CapturingFfmpeg,
+        ResolvingAvatar,
+        CapturingAvatar,
     };
 
     struct Entry {
         Channel channel;
         QImage lastGood;
+        QImage avatar;
         QString imageUrl;
         QString streamUrl;
         QDateTime streamResolvedAt;
         QDateTime nextDue;
         QDateTime thumbnailRetryAt;
         Stage stage = Stage::Idle;
+        bool avatarUnsupported = false;
         QString jobId;
         QNetworkReply* reply = nullptr;
     };
@@ -72,6 +82,10 @@ private:
     void startResolve(Entry& entry);
     void startThumbnail(Entry& entry);
     void startFrameCapture(Entry& entry);
+    void startAvatarForEntry(Entry& entry);
+    void startAvatarLookup(Entry& entry);
+    void startAvatarDownload(Entry& entry);
+    void failAvatar(Entry& entry);
     void cancelEntry(Entry& entry);
     void finishEntry(Entry& entry, const QImage& image);
     Entry* entryForJob(const QString& jobId);

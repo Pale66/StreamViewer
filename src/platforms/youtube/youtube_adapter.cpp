@@ -1,5 +1,6 @@
 #include "platforms/youtube/youtube_adapter.h"
 
+#include "core/platform/metadata_utils.h"
 #include "core/platform/url_utils.h"
 
 #include <QUrlQuery>
@@ -113,6 +114,21 @@ QString YouTubeAdapter::thumbnailUrl(const QString& platformChannelId) const
             .arg(platformChannelId.mid(QStringLiteral("video:").size()));
     }
     return QString();
+}
+
+QUrl YouTubeAdapter::avatarLookupUrl(const QString& canonicalUrl, const QString& platformChannelId) const
+{
+    // A single video has no channel profile to read an avatar from.
+    if (platformChannelId.startsWith(QStringLiteral("video:"))) {
+        return QUrl();
+    }
+    return QUrl(canonicalUrl);
+}
+
+QString YouTubeAdapter::avatarUrlFromResponse(const QByteArray& response) const
+{
+    // Channel pages expose the profile image as their Open Graph image.
+    return platform_metadata::openGraphImage(response);
 }
 
 bool YouTubeAdapter::prefersPagePlayback() const

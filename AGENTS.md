@@ -27,10 +27,13 @@ documented in [README.md](README.md); keep them there instead of duplicating the
 
 ### Channel browser
 
-- Show all saved channels in a grid, two columns by default; keep the column count configurable.
+- The **Channel Browser** navigation button toggles a resizable, one-column sidebar next to the Player. The full-page browser remains available from an icon-only expand button at the bottom of the sidebar.
+- Show all saved channels in a grid in the full page, two columns by default; keep the column count configurable. The sidebar always uses one column.
 - Sort deterministically: online first, then channel name case-insensitively, then platform, then channel ID.
 - Each tile shows a preview image, channel name, platform, and online/offline state.
-- Refresh previews approximately every 5 seconds for online channels while the browser is visible. Use the two-stage pipeline below.
+- Every preview is a strict 16:9 box in both the sidebar and the full page.
+- Online tiles show the live preview. Offline tiles show the platform profile avatar when it can be resolved without authentication, otherwise a generated placeholder; the placeholder is also used when no avatar is available for a platform.
+- Refresh previews approximately every 5 seconds for online channels while either browser view is visible. Use the two-stage pipeline below.
 - Never create a full playback session for previews and never touch multi-view players for them. Failed previews keep the last good image and then a stable placeholder.
 - Clicking a tile opens the channel in the multi-view; opening an already-open channel focuses its existing pane.
 - The tile overlay action adds to the multi-view without leaving the browser and must not trigger the tile click.

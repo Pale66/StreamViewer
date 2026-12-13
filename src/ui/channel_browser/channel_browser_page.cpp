@@ -8,37 +8,83 @@
 #include <QGridLayout>
 #include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QIcon>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QPainter>
+#include <QPixmap>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSet>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <utility>
 
+namespace {
+
+// Four corner brackets: "expand this panel to the full page".
+QIcon makeExpandIcon()
+{
+    QPixmap pixmap(36, 36);
+    pixmap.fill(Qt::transparent);
+
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    QPen pen(QColor(0xc6, 0xca, 0xd2));
+    pen.setWidthF(2.0);
+    pen.setCapStyle(Qt::RoundCap);
+    pen.setJoinStyle(Qt::RoundJoin);
+    painter.setPen(pen);
+
+    const QRectF frame(7.0, 7.0, 22.0, 22.0);
+    constexpr qreal arm = 7.0;
+    painter.drawLine(QPointF(frame.left(), frame.top() + arm), QPointF(frame.left(), frame.top()));
+    painter.drawLine(QPointF(frame.left(), frame.top()), QPointF(frame.left() + arm, frame.top()));
+    painter.drawLine(QPointF(frame.right() - arm, frame.top()), QPointF(frame.right(), frame.top()));
+    painter.drawLine(QPointF(frame.right(), frame.top()), QPointF(frame.right(), frame.top() + arm));
+    painter.drawLine(QPointF(frame.right(), frame.bottom() - arm),
+                     QPointF(frame.right(), frame.bottom()));
+    painter.drawLine(QPointF(frame.right(), frame.bottom()),
+                     QPointF(frame.right() - arm, frame.bottom()));
+    painter.drawLine(QPointF(frame.left() + arm, frame.bottom()),
+                     QPointF(frame.left(), frame.bottom()));
+    painter.drawLine(QPointF(frame.left(), frame.bottom()),
+                     QPointF(frame.left(), frame.bottom() - arm));
+    return QIcon(pixmap);
+}
+
+} // namespace
+
 ChannelBrowserPage::ChannelBrowserPage(const PlatformRegistry& registry, ChannelCatalog& catalog, int columns,
-                                       QWidget* parent)
+                                       Mode mode, QWidget* parent)
     : QWidget(parent)
     , m_registry(registry)
     , m_catalog(catalog)
     , m_columns(qMax(1, columns))
+    , m_mode(mode)
 {
+    const bool sidebar = m_mode == Mode::Sidebar;
+    if (sidebar) {
+        m_columns = 1;
+    }
+
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(12, 12, 12, 12);
-    layout->setSpacing(8);
+    layout->setContentsMargins(sidebar ? 8 : 12, sidebar ? 8 : 12, sidebar ? 8 : 12,
+                               sidebar ? 8 : 12);
+    layout->setSpacing(sidebar ? 6 : 8);
 
     auto* addRow = new QHBoxLayout();
     addRow->setSpacing(8);
 
     m_urlInput = new QLineEdit(this);
     m_urlInput->setPlaceholderText(
-        QStringLiteral("Paste a Twitch, Kick, or YouTube channel URL"));
+        sidebar ? QStringLiteral("Paste a channel URL")
+                : QStringLiteral("Paste a Twitch, Kick, or YouTube channel URL"));
     m_urlInput->setClearButtonEnabled(true);
 
-    auto* addButton = new QPushButton(QStringLiteral("Add channel"), this);
-    addButton->setDefault(true);
+    auto* addButton = new QPushButton(sidebar ? QStringLiteral("Add") : QStringLiteral("Add channel"), this);
 
     addRow->addWidget(m_urlInput, 1);
     addRow->addWidget(addButton);
@@ -69,6 +115,29 @@ ChannelBrowserPage::ChannelBrowserPage(const PlatformRegistry& registry, Channel
     scrollArea->setWidget(m_scrollContent);
     layout->addWidget(scrollArea, 1);
 
+    if (sidebar) {
+        auto* expandRow = new QHBoxLayout();
+        expandRow->addStretch(1);
+
+        auto* expandButton = new QToolButton(this);
+        expandButton->setObjectName(QStringLiteral("expandBrowserButton"));
+        expandButton->setIcon(makeExpandIcon());
+        expandButton->setIconSize(QSize(18, 18));
+        expandButton->setFixedSize(32, 32);
+        expandButton->setCursor(Qt::PointingHandCursor);
+        expandButton->setToolTip(QStringLiteral("Open full channel browser"));
+        expandButton->setAccessibleName(QStringLiteral("Open full channel browser"));
+        expandButton->setStyleSheet(QStringLiteral(
+            "QToolButton { background: transparent; border: 1px solid #333842; border-radius: 4px; }"
+            "QToolButton:hover { background: #2a2f38; border-color: #4b5160; }"
+            "QToolButton:pressed { background: #3d7eff; border-color: #3d7eff; }"));
+
+        expandRow->addWidget(expandButton);
+        layout->addLayout(expandRow);
+
+        connect(expandButton, &QToolButton::clicked, this, &ChannelBrowserPage::expandRequested);
+    }
+
     connect(addButton, &QPushButton::clicked, this, &ChannelBrowserPage::submitUrl);
     connect(m_urlInput, &QLineEdit::returnPressed, this, &ChannelBrowserPage::submitUrl);
 
@@ -96,6 +165,13 @@ void ChannelBrowserPage::setChannels(const QList<Channel>& sortedChannels)
     for (auto iterator = m_previews.begin(); iterator != m_previews.end();) {
         if (!present.contains(iterator.key())) {
             iterator = m_previews.erase(iterator);
+        } else {
+            ++iterator;
+        }
+    }
+    for (auto iterator = m_avatars.begin(); iterator != m_avatars.end();) {
+        if (!present.contains(iterator.key())) {
+            iterator = m_avatars.erase(iterator);
         } else {
             ++iterator;
         }
@@ -133,6 +209,25 @@ void ChannelBrowserPage::setPreviewUnavailable(qint64 channelId)
     }
 }
 
+void ChannelBrowserPage::setAvatar(qint64 channelId, const QImage& image)
+{
+    if (image.isNull()) {
+        return;
+    }
+    m_avatars.insert(channelId, image);
+    if (ChannelTile* tile = m_tiles.value(channelId)) {
+        tile->setAvatar(image);
+    }
+}
+
+void ChannelBrowserPage::setAvatarUnavailable(qint64 channelId)
+{
+    m_avatars.remove(channelId);
+    if (ChannelTile* tile = m_tiles.value(channelId)) {
+        tile->clearAvatar();
+    }
+}
+
 void ChannelBrowserPage::rebuildTiles()
 {
     const auto tiles = m_tiles;
@@ -157,6 +252,9 @@ void ChannelBrowserPage::rebuildTiles()
         tile->setChannel(channel);
         if (m_previews.contains(channel.id)) {
             tile->setPreview(m_previews.value(channel.id));
+        }
+        if (m_avatars.contains(channel.id)) {
+            tile->setAvatar(m_avatars.value(channel.id));
         }
 
         connect(tile, &ChannelTile::openRequested, this, &ChannelBrowserPage::channelOpenRequested);

@@ -14,9 +14,11 @@ The application is implemented end to end and the unit tests pass locally. Remai
 
 ### Channel browser
 
-- Saved channels are shown in a tile grid, two columns by default; the column count is configurable.
+- Saved channels are shown in a tile grid in the full-page browser, two columns by default; the column count is configurable.
+- The **Channel Browser** button opens a resizable, one-column sidebar next to the Player. The icon-only button at the bottom of the sidebar opens the full-page browser.
 - Sorting is deterministic: online channels first, then channel name (case-insensitive), then platform, then channel ID.
-- Each tile shows a live preview image, the channel name, the platform, and an online/offline indicator.
+- Each tile shows a 16:9 preview area, the channel name, the platform, and an online/offline indicator.
+- Online channels show the live preview. Offline channels show the platform profile avatar when it can be resolved, otherwise a generated placeholder image.
 - Channels are added by pasting a URL. Supported forms:
   - Twitch: `twitch.tv/<name>` and channel pages.
   - Kick: `kick.com/<name>` and channel pages.
@@ -42,22 +44,22 @@ The application is implemented end to end and the unit tests pass locally. Remai
 
 - Previews use a two-stage pipeline: resolve a preview source, then capture the image.
 - The platform's public thumbnail URL is the primary source. When no thumbnail exists, a single frame is captured with the bundled `ffmpeg`.
-- Online channels refresh approximately every five seconds while the channel browser is visible. Failed captures fall back to the last good image, then to a stable placeholder.
-- At most three capture jobs run at once by default, with at most one in flight per channel. Pending jobs are cancelled when the browser view is hidden, a channel is removed, or the application exits.
+- Online channels refresh approximately every five seconds while the channel browser or its sidebar is visible. Failed captures fall back to the last good image, then to a stable placeholder. Offline channels periodically resolve the platform profile image and keep it cached in memory.
+- At most three capture jobs run at once by default, with at most one in flight per channel. Pending jobs are cancelled when the browser and sidebar are hidden, a channel is removed, or the application exits.
 - Previews never create a libmpv player and never affect streams playing in the Player page.
 - Online status is probed with `yt-dlp` roughly every 60 seconds by default, staggered across channels, with exponential backoff after repeated probe failures.
 
 ### View independence
 
-- The channel browser and the Player page are independent views over shared services.
+- The channel browser and the Player page are independent views over shared services. The sidebar next to the Player is the same browser in a one-column layout.
 - Switching to the channel browser does not stop, pause, mute, or recreate active streams; audio continues from the Player page.
 - When the Player page is hidden, rendering stops but decoding and audio keep running. Returning to the Player page resumes rendering. If the OpenGL context was lost, the render context is recreated without restarting playback.
 
 ## Using Stream Viewer
 
-To add a channel, paste its URL into the input above the channel grid and press Enter or click **Add channel**. The channel is saved locally immediately.
+To add a channel, paste its URL into the input above the channel list and press Enter or click **Add**. The channel is saved locally immediately. The **Channel Browser** button opens or closes the one-column sidebar; the expand button at its bottom opens the full-page browser.
 
-To watch streams, click a channel tile, or use the `+` overlay button to add it while staying in the browser. Add more channels to build a tiled layout. Drag the handles between panes to resize them.
+To watch streams, click a channel tile, or use the `+` overlay button to add it while staying in the sidebar. Add more channels to build a tiled layout. Drag the handles between panes, or between the Player and the sidebar, to resize them.
 
 Tiles are keyboard accessible: Enter or Space opens the focused tile, and the Menu key or Shift+F10 opens its context menu.
 
@@ -232,7 +234,7 @@ The channel list is stored in `%LOCALAPPDATA%\StreamViewer\channels.db`. The dat
 
 - The pinned libmpv build imports `vulkan-1.dll` at load time and renders through OpenGL. A machine without a Vulkan loader, or without an OpenGL-capable display driver, cannot start playback; the portable package does not ship a software OpenGL fallback.
 - YouTube channels are extracted through their `/live` URL, so a channel that is not currently broadcasting reports as offline instead of opening an older upload.
-- Kick does not expose an unauthenticated thumbnail URL, so Kick previews always use the FFmpeg single-frame fallback.
+- Kick does not expose an unauthenticated live thumbnail URL, so online Kick previews use the FFmpeg single-frame fallback. Offline avatars are resolved from the public Kick channel API.
 - Online status and stream extraction depend on `yt-dlp` and on platform behavior that changes without notice; failures are handled as recoverable states.
 - Some streams are unavailable due to geo restrictions, age gates, or subscriber-only access. Optional cookies can be supplied through `config.ini`; there is no authentication UI and no OAuth.
 - Windows 10 support is tied to the Qt 6.12 line.

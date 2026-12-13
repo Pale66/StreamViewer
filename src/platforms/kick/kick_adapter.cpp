@@ -2,6 +2,8 @@
 
 #include "core/platform/url_utils.h"
 
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSet>
 
 namespace {
@@ -66,4 +68,22 @@ std::optional<ChannelUrl> KickAdapter::parse(const QString& input) const
     result.displayName = name;
     result.probeUrl = result.canonicalUrl;
     return result;
+}
+
+QUrl KickAdapter::avatarLookupUrl(const QString&, const QString& platformChannelId) const
+{
+    return QUrl(QStringLiteral("https://kick.com/api/v2/channels/") + platformChannelId);
+}
+
+QString KickAdapter::avatarUrlFromResponse(const QByteArray& response) const
+{
+    const QJsonDocument document = QJsonDocument::fromJson(response);
+    if (!document.isObject()) {
+        return QString();
+    }
+    return document.object()
+        .value(QStringLiteral("user"))
+        .toObject()
+        .value(QStringLiteral("profile_pic"))
+        .toString();
 }

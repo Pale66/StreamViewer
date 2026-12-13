@@ -1,5 +1,6 @@
 #include "platforms/twitch/twitch_adapter.h"
 
+#include "core/platform/metadata_utils.h"
 #include "core/platform/url_utils.h"
 
 #include <QSet>
@@ -77,4 +78,15 @@ QString TwitchAdapter::thumbnailUrl(const QString& platformChannelId) const
 {
     return QStringLiteral("https://static-cdn.jtvnw.net/previews-ttv/live_user_%1-320x180.jpg")
         .arg(platformChannelId.toLower());
+}
+
+QUrl TwitchAdapter::avatarLookupUrl(const QString& canonicalUrl, const QString&) const
+{
+    return QUrl(canonicalUrl);
+}
+
+QString TwitchAdapter::avatarUrlFromResponse(const QByteArray& response) const
+{
+    // The channel page exposes the profile image as its Open Graph image.
+    return platform_metadata::openGraphImage(response);
 }

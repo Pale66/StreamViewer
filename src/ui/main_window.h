@@ -12,6 +12,7 @@ class PreviewService;
 class StatusService;
 class QKeyEvent;
 class QPushButton;
+class QSplitter;
 class QStackedWidget;
 
 class MainWindow final : public QMainWindow
@@ -34,7 +35,11 @@ private:
     void wireServices();
     void refreshChannels();
     void refreshBrowser();
-    void showPage(int index);
+    void showPlayerPage();
+    void showFullBrowser();
+    void toggleBrowser();
+    void setSidebarVisible(bool visible);
+    void updatePreviewActivity();
     void openChannel(qint64 channelId, bool switchToMultiView);
     void removeChannel(qint64 channelId);
     void setFullScreenMode(bool fullscreen);
@@ -46,12 +51,15 @@ private:
     PreviewService& m_previewService;
 
     QStackedWidget* m_stack = nullptr;
+    QSplitter* m_contentSplitter = nullptr;
     QWidget* m_navigation = nullptr;
     ChannelBrowserPage* m_browser = nullptr;
+    ChannelBrowserPage* m_sidebar = nullptr;
     MultiViewPage* m_multiView = nullptr;
     QPushButton* m_browserButton = nullptr;
     QPushButton* m_multiViewButton = nullptr;
     int m_statusIntervalSeconds = 60;
+    bool m_sidebarVisible = true;
     bool m_fullScreen = false;
     bool m_wasMaximized = false;
     bool m_shuttingDown = false;

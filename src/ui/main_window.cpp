@@ -9,11 +9,11 @@
 #include "ui/channel_browser/channel_browser_page.h"
 #include "ui/multiview/multiview_page.h"
 
-#include <QButtonGroup>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QSplitter>
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QVBoxLayout>
@@ -63,36 +63,50 @@ void MainWindow::buildUi(const Config& config)
             "QPushButton:hover:!checked { border-color: #4b5160; }"));
     }
 
-    auto* buttonGroup = new QButtonGroup(m_navigation);
-    buttonGroup->setExclusive(true);
-    buttonGroup->addButton(m_browserButton, 0);
-    buttonGroup->addButton(m_multiViewButton, 1);
-
     navigationLayout->addWidget(m_browserButton);
     navigationLayout->addWidget(m_multiViewButton);
     navigationLayout->addStretch(1);
     layout->addWidget(m_navigation);
 
     m_stack = new QStackedWidget(central);
-    m_browser = new ChannelBrowserPage(m_registry, m_catalog, config.ui.columns, m_stack);
+    m_browser = new ChannelBrowserPage(m_registry, m_catalog, config.ui.columns,
+                                       ChannelBrowserPage::Mode::FullPage, m_stack);
     m_multiView = new MultiViewPage(m_playerManager, m_stack);
     m_stack->addWidget(m_browser);
     m_stack->addWidget(m_multiView);
-    layout->addWidget(m_stack, 1);
+
+    // The sidebar is a narrow, one-column browser that sits next to the Player.
+    // It shares the services with the full page but keeps its own widget state.
+    m_sidebar = new ChannelBrowserPage(m_registry, m_catalog, 1,
+                                       ChannelBrowserPage::Mode::Sidebar, central);
+    m_sidebar->setMinimumWidth(260);
+
+    m_contentSplitter = new QSplitter(Qt::Horizontal, central);
+    m_contentSplitter->setObjectName(QStringLiteral("contentSplitter"));
+    m_contentSplitter->setChildrenCollapsible(false);
+    m_contentSplitter->addWidget(m_stack);
+    m_contentSplitter->addWidget(m_sidebar);
+    m_contentSplitter->setStretchFactor(0, 1);
+    m_contentSplitter->setStretchFactor(1, 0);
+    m_contentSplitter->setSizes({1000, 340});
+    layout->addWidget(m_contentSplitter, 1);
 
     setCentralWidget(central);
 
-    connect(buttonGroup, QOverload<int>::of(&QButtonGroup::idClicked), this, &MainWindow::showPage);
+    connect(m_browserButton, &QPushButton::clicked, this, &MainWindow::toggleBrowser);
+    connect(m_multiViewButton, &QPushButton::clicked, this, &MainWindow::showPlayerPage);
 
-    connect(m_browser, &ChannelBrowserPage::channelOpenRequested, this,
-            [this](qint64 channelId) { openChannel(channelId, true); });
-    connect(m_browser, &ChannelBrowserPage::channelAddRequested, this,
-            [this](qint64 channelId) { openChannel(channelId, false); });
-    connect(m_browser, &ChannelBrowserPage::channelRemoveRequested, this, &MainWindow::removeChannel);
+    for (ChannelBrowserPage* page : {m_browser, m_sidebar}) {
+        connect(page, &ChannelBrowserPage::channelOpenRequested, this,
+                [this](qint64 channelId) { openChannel(channelId, true); });
+        connect(page, &ChannelBrowserPage::channelAddRequested, this,
+                [this](qint64 channelId) { openChannel(channelId, false); });
+        connect(page, &ChannelBrowserPage::channelRemoveRequested, this, &MainWindow::removeChannel);
+    }
+    connect(m_sidebar, &ChannelBrowserPage::expandRequested, this, &MainWindow::showFullBrowser);
     connect(m_multiView, &MultiViewPage::fullscreenRequested, this, &MainWindow::setFullScreenMode);
 
-    m_browserButton->setChecked(true);
-    showPage(0);
+    showPlayerPage();
 }
 
 void MainWindow::wireServices()
@@ -107,9 +121,23 @@ void MainWindow::wireServices()
     connect(&m_statusService, &StatusService::probeFailed, this, [](qint64, const QString&) {});
 
     connect(&m_previewService, &PreviewService::previewReady, this,
-            [this](qint64 channelId, const QImage& image) { m_browser->setPreview(channelId, image); });
-    connect(&m_previewService, &PreviewService::previewUnavailable, this,
-            [this](qint64 channelId) { m_browser->setPreviewUnavailable(channelId); });
+            [this](qint64 channelId, const QImage& image) {
+                m_browser->setPreview(channelId, image);
+                m_sidebar->setPreview(channelId, image);
+            });
+    connect(&m_previewService, &PreviewService::previewUnavailable, this, [this](qint64 channelId) {
+        m_browser->setPreviewUnavailable(channelId);
+        m_sidebar->setPreviewUnavailable(channelId);
+    });
+    connect(&m_previewService, &PreviewService::avatarReady, this,
+            [this](qint64 channelId, const QImage& image) {
+                m_browser->setAvatar(channelId, image);
+                m_sidebar->setAvatar(channelId, image);
+            });
+    connect(&m_previewService, &PreviewService::avatarUnavailable, this, [this](qint64 channelId) {
+        m_browser->setAvatarUnavailable(channelId);
+        m_sidebar->setAvatarUnavailable(channelId);
+    });
 
     connect(&m_playerManager, &PlayerManager::sessionError, this,
             [this](const QString&, const QString& message) {
@@ -125,16 +153,56 @@ void MainWindow::refreshChannels()
 
 void MainWindow::refreshBrowser()
 {
-    m_browser->setChannels(m_catalog.sortedChannels());
+    const QList<Channel> sorted = m_catalog.sortedChannels();
+    m_browser->setChannels(sorted);
+    m_sidebar->setChannels(sorted);
     m_previewService.setChannels(m_catalog.channels());
 }
 
-void MainWindow::showPage(int index)
+void MainWindow::showPlayerPage()
 {
-    m_stack->setCurrentIndex(index);
-    m_browserButton->setChecked(index == 0);
-    m_multiViewButton->setChecked(index == 1);
-    m_previewService.setActive(index == 0);
+    m_stack->setCurrentWidget(m_multiView);
+    m_sidebar->setVisible(m_sidebarVisible);
+    m_browserButton->setChecked(m_sidebarVisible);
+    m_multiViewButton->setChecked(true);
+    updatePreviewActivity();
+}
+
+void MainWindow::showFullBrowser()
+{
+    m_stack->setCurrentWidget(m_browser);
+    m_sidebar->hide();
+    m_browserButton->setChecked(true);
+    m_multiViewButton->setChecked(false);
+    updatePreviewActivity();
+}
+
+void MainWindow::toggleBrowser()
+{
+    if (m_stack->currentWidget() == m_browser) {
+        m_sidebarVisible = true;
+        showPlayerPage();
+        return;
+    }
+    setSidebarVisible(!m_sidebarVisible);
+}
+
+void MainWindow::setSidebarVisible(bool visible)
+{
+    m_sidebarVisible = visible;
+    if (m_stack->currentWidget() != m_browser) {
+        m_sidebar->setVisible(visible);
+    }
+    m_browserButton->setChecked(visible || m_stack->currentWidget() == m_browser);
+    updatePreviewActivity();
+}
+
+void MainWindow::updatePreviewActivity()
+{
+    const bool onFullBrowser = m_stack->currentWidget() == m_browser;
+    const bool onPlayerWithSidebar =
+        m_stack->currentWidget() == m_multiView && !m_sidebar->isHidden();
+    m_previewService.setActive(onFullBrowser || onPlayerWithSidebar);
 }
 
 void MainWindow::openChannel(qint64 channelId, bool switchToMultiView)
@@ -146,7 +214,7 @@ void MainWindow::openChannel(qint64 channelId, bool switchToMultiView)
 
     m_multiView->openChannel(*channel);
     if (switchToMultiView) {
-        showPage(1);
+        showPlayerPage();
     }
 }
 
@@ -195,10 +263,16 @@ void MainWindow::setFullScreenMode(bool fullscreen)
         m_wasMaximized = isMaximized();
         m_navigation->hide();
         statusBar()->hide();
+        m_sidebar->hide();
+        updatePreviewActivity();
         showFullScreen();
     } else {
         m_navigation->show();
         statusBar()->show();
+        if (m_stack->currentWidget() == m_multiView) {
+            m_sidebar->setVisible(m_sidebarVisible);
+        }
+        updatePreviewActivity();
         if (m_wasMaximized) {
             showMaximized();
         } else {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QByteArray>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -42,6 +43,24 @@ public:
     virtual QString thumbnailUrl(const QString& platformChannelId) const
     {
         Q_UNUSED(platformChannelId);
+        return QString();
+    }
+
+    // URL of a page or JSON document that contains the channel's avatar. It is
+    // only probed for offline channels, where the live thumbnail is
+    // unavailable. An invalid URL means the platform offers no unauthenticated
+    // avatar lookup and the UI falls back to a generated placeholder.
+    virtual QUrl avatarLookupUrl(const QString& canonicalUrl, const QString& platformChannelId) const
+    {
+        Q_UNUSED(canonicalUrl);
+        Q_UNUSED(platformChannelId);
+        return QUrl();
+    }
+
+    // Extracts the avatar image URL from the response of avatarLookupUrl().
+    virtual QString avatarUrlFromResponse(const QByteArray& response) const
+    {
+        Q_UNUSED(response);
         return QString();
     }
 
