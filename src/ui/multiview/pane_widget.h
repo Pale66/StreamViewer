@@ -9,6 +9,7 @@ class MpvRenderWidget;
 class QComboBox;
 class QLabel;
 class QSlider;
+class QTimer;
 class QToolButton;
 
 // One multi-view pane: render surface plus per-pane playback controls.
@@ -44,7 +45,11 @@ private:
     void buildUi();
     void ensureRenderSurface();
     void installHoverTracking(QWidget* widget);
+    void showControls();
+    void scheduleControlsHide();
+    void hideControlsIfIdle();
     void setControlsVisible(bool visible);
+    void updateOverlayStacking();
     void updateQualityChoices();
     void updateMuteAppearance(bool muted);
     void setStateMessage(const QString& message, bool showRetry);
@@ -54,10 +59,14 @@ private:
     Channel m_channel;
 
     QWidget* m_videoArea = nullptr;
+    // Invisible strip at the bottom edge that reveals the control bar; it is
+    // what the pointer must reach, because the bar itself is hidden.
+    QWidget* m_hoverZone = nullptr;
     QWidget* m_controls = nullptr;
     QWidget* m_statusOverlay = nullptr;
     QLabel* m_statusText = nullptr;
     MpvRenderWidget* m_render = nullptr;
+    QTimer* m_hideTimer = nullptr;
 
     QLabel* m_titleLabel = nullptr;
     QLabel* m_stateLabel = nullptr;
