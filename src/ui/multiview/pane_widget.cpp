@@ -132,7 +132,6 @@ void PaneWidget::buildUi()
     setFrameShape(QFrame::NoFrame);
     setStyleSheet(QStringLiteral(
         "QFrame#paneWidget { background: #101114; border: 2px solid #2a2e36; }"
-        "QFrame#paneWidget[active=\"true\"] { border: 2px solid #3d7eff; }"
         "QToolButton { background: transparent; border: 1px solid transparent; border-radius: 3px; }"
         "QToolButton:hover:!disabled { background: #262b34; border-color: #3a404c; }"
         "QToolButton:pressed { background: #333a46; }"
