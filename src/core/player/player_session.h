@@ -22,7 +22,6 @@ struct PlayerSession
     QString error;
     int volume = 100;
     bool muted = false;
-    bool stopRequested = false;
     QString pendingRequestId;
     std::unique_ptr<IPlayerBackend> backend;
 

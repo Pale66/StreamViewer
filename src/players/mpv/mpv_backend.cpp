@@ -126,7 +126,16 @@ void MpvBackend::stop()
     if (!m_mpv) {
         return;
     }
-    setPropertyString("pause", QStringLiteral("yes"));
+
+    // End the file instead of pausing it; play() reloads the stream.
+    m_loadingFile = false;
+    QByteArray commandName = QByteArrayLiteral("stop");
+    const char* arguments[] = {commandName.constData(), nullptr};
+    const int result = mpv_command(m_mpv, arguments);
+    if (result < 0) {
+        postError(QStringLiteral("Could not stop playback: %1").arg(errorText(result)));
+        return;
+    }
     postState(PlaybackState::Stopped);
 }
 

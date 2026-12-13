@@ -44,7 +44,6 @@ private:
     void buildUi();
     void ensureRenderSurface();
     void updateQualityChoices();
-    void updateControls();
     void updateMuteAppearance(bool muted);
     void setStateMessage(const QString& message, bool showRetry);
 
@@ -60,7 +59,9 @@ private:
     QLabel* m_titleLabel = nullptr;
     QLabel* m_stateLabel = nullptr;
     QToolButton* m_playButton = nullptr;
+    QToolButton* m_pauseButton = nullptr;
     QToolButton* m_stopButton = nullptr;
+    QToolButton* m_restartButton = nullptr;
     QToolButton* m_retryButton = nullptr;
     QToolButton* m_muteButton = nullptr;
     QToolButton* m_maximizeButton = nullptr;

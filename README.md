@@ -31,10 +31,10 @@ The application is implemented end to end and the unit tests pass locally. Remai
 
 - Streams are arranged by a custom split-tree layout. Panes always fill the workspace and can be resized by dragging the splitter handles.
 - Multiple streams play simultaneously in one window. Pane count is not hard-capped.
-- Every pane has its own play/resume, stop, quality, disconnect, volume, mute, maximize, and full screen controls, shown as icons with tooltips and accessible names.
+- Every pane has its own play/pause, stop, restart, quality, disconnect, volume, mute, maximize, and full screen controls, shown as icons with tooltips and accessible names. The play and pause button swap based on whether the stream is playing.
 - **Maximize** fills the Player page with one pane, above the other panes, while the application window keeps its normal size. **Full screen** shows that pane in screen-wide full screen, hiding the window chrome and navigation bar.
 - Both focus modes are presentation-only: the other streams keep decoding and playing audio, and restoring returns to the exact previous layout. Use the same button or Escape to return to the tiled view; Escape exits full screen first, then the maximized mode.
-- **Stop** keeps the pane and pauses playback, so it can be resumed. **Disconnect** removes the pane and releases its player resources.
+- **Pause** keeps the stream loaded and resumes instantly. **Stop** ends the current playback completely while keeping the pane; **Play** afterwards reloads the resolved stream. **Restart** stops the stream and resolves it again from scratch. **Disconnect** removes the pane and releases its player resources.
 - Quality choices come from the formats reported by `yt-dlp` for that stream, grouped by resolution and frame rate (for example `1080p60`, `720p`, `480p`), with a "Best available" default. Changing quality re-initializes only that pane.
 - Volume and mute are independent per pane; all panes can play audio at the same time.
 - Loading, playing, paused, stopped, unavailable, and error states are shown in the pane. Errors offer a retry action and do not affect other streams.
@@ -65,7 +65,7 @@ Tiles are keyboard accessible: Enter or Space opens the focused tile, and the Me
 
 Use **Maximize** to focus on one stream inside the application window, or **Full screen** to watch it screen-wide. Neither action stops or mutes the other streams; the tiled layout returns unchanged when you restore it. Press Escape to leave full screen, then the maximized view.
 
-Use **Stop** when you want to pause a pane temporarily and resume later. Use **Disconnect** when you want to remove it from the workspace. Closing the last pane leaves a valid empty Player page.
+Use **Pause** to hold a pane temporarily and resume it instantly, or **Stop** to end its playback while keeping the pane; **Play** after a stop reloads the stream at the live edge. Use **Restart** to stop the stream and resolve it again from scratch. Use **Disconnect** when you want to remove it from the workspace. Closing the last pane leaves a valid empty Player page.
 
 The application has no settings dialog. Edit `config.ini` and restart to change behavior.
 

@@ -184,9 +184,16 @@ void PaneWidget::buildUi()
     m_playButton = createControlButton(controls, QStringLiteral("Play"),
                                        standardControlIcon(this, QStyle::SP_MediaPlay, controlIconColor()),
                                        QStringLiteral("Play or resume this stream"));
+    m_pauseButton = createControlButton(controls, QStringLiteral("Pause"),
+                                        standardControlIcon(this, QStyle::SP_MediaPause, controlIconColor()),
+                                        QStringLiteral("Pause this stream and keep the pane"));
+    m_pauseButton->setVisible(false);
     m_stopButton = createControlButton(controls, QStringLiteral("Stop"),
                                        standardControlIcon(this, QStyle::SP_MediaStop, controlIconColor()),
-                                       QStringLiteral("Stop playback but keep the pane"));
+                                       QStringLiteral("Stop this stream completely but keep the pane"));
+    m_restartButton = createControlButton(controls, QStringLiteral("Restart"),
+                                          standardControlIcon(this, QStyle::SP_BrowserReload, controlIconColor()),
+                                          QStringLiteral("Restart this stream from the beginning"));
 
     m_titleLabel = new QLabel(controls);
     m_titleLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
@@ -225,7 +232,9 @@ void PaneWidget::buildUi()
         QStringLiteral("Disconnect and close this pane"));
 
     controlsLayout->addWidget(m_playButton);
+    controlsLayout->addWidget(m_pauseButton);
     controlsLayout->addWidget(m_stopButton);
+    controlsLayout->addWidget(m_restartButton);
     controlsLayout->addWidget(m_titleLabel, 1);
     controlsLayout->addWidget(m_stateLabel);
     controlsLayout->addWidget(m_qualityCombo);
@@ -238,7 +247,9 @@ void PaneWidget::buildUi()
     outer->addWidget(controls);
 
     connect(m_playButton, &QToolButton::clicked, this, [this]() { m_manager.play(m_sessionId); });
+    connect(m_pauseButton, &QToolButton::clicked, this, [this]() { m_manager.pause(m_sessionId); });
     connect(m_stopButton, &QToolButton::clicked, this, [this]() { m_manager.stop(m_sessionId); });
+    connect(m_restartButton, &QToolButton::clicked, this, [this]() { m_manager.restart(m_sessionId); });
     connect(m_retryButton, &QToolButton::clicked, this, [this]() { m_manager.retry(m_sessionId); });
     connect(m_disconnectButton, &QToolButton::clicked, this,
             [this]() { emit disconnectRequested(m_sessionId); });
@@ -363,14 +374,22 @@ void PaneWidget::refresh()
 
     updateQualityChoices();
 
+    const bool playing = session->state == PlaybackState::Playing;
+    m_playButton->setVisible(!playing);
+    m_pauseButton->setVisible(playing);
+
     m_playButton->setEnabled(session->state == PlaybackState::Stopped
                              || session->state == PlaybackState::Paused
                              || session->state == PlaybackState::Error
                              || session->state == PlaybackState::Unavailable
                              || session->state == PlaybackState::Idle);
+    m_pauseButton->setEnabled(playing);
     m_stopButton->setEnabled(session->state == PlaybackState::Playing
                              || session->state == PlaybackState::Starting
-                             || session->state == PlaybackState::Paused);
+                             || session->state == PlaybackState::Paused
+                             || session->state == PlaybackState::Resolving);
+    m_restartButton->setEnabled(session->state != PlaybackState::Resolving
+                                && session->state != PlaybackState::Starting);
     m_qualityCombo->setEnabled(!session->stream.qualities.isEmpty()
                                && session->state != PlaybackState::Resolving);
 
@@ -390,10 +409,10 @@ void PaneWidget::refresh()
         setStateMessage(QString(), false);
         break;
     case PlaybackState::Paused:
-        setStateMessage(QStringLiteral("Paused"), false);
+        setStateMessage(QStringLiteral("Paused\nPress Play to resume."), false);
         break;
     case PlaybackState::Stopped:
-        setStateMessage(QStringLiteral("Stopped\nPress Play to resume."), false);
+        setStateMessage(QStringLiteral("Stopped\nPress Play to restart."), false);
         break;
     case PlaybackState::Error:
         setStateMessage(QStringLiteral("Playback error\n%1").arg(session->error), true);

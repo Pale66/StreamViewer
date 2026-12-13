@@ -36,11 +36,19 @@ public:
     // resources. No other session is affected.
     void closeSession(const QString& sessionId);
 
-    // Stop: keeps the session and pane, pauses playback.
+    // Pause: keeps the stream loaded and resumes instantly.
+    void pause(const QString& sessionId);
+
+    // Stop: ends the current playback completely while keeping the session and
+    // pane. Play afterwards reloads the resolved stream.
     void stop(const QString& sessionId);
 
-    // Play/resume. Re-extracts when the resolved URL is stale.
+    // Play/resume. Reloads after a stop and re-extracts when the resolved URL
+    // is stale.
     void play(const QString& sessionId);
+
+    // Restart: ends the current playback and resolves a fresh stream URL.
+    void restart(const QString& sessionId);
 
     void setQuality(const QString& sessionId, const QString& qualityId);
     void setVolume(const QString& sessionId, int volume);

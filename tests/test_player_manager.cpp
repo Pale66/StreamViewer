@@ -168,7 +168,10 @@ private slots:
     void opensSessionAndExtracts();
     void focusesExistingSessionForDuplicateChannel();
     void completesExtractionAndStartsPlayback();
-    void stopKeepsSessionAndResumes();
+    void pauseKeepsStreamLoadedAndResumes();
+    void stopEndsPlaybackAndReloadsOnPlay();
+    void stopWhileResolvingCancelsExtraction();
+    void restartReextractsAndReloads();
     void disconnectsOnlyTheTargetSession();
     void volumeAndMuteAreIndependent();
     void qualityChangeReextractsOnlyTargetSession();
@@ -251,7 +254,37 @@ void PlayerManagerTest::completesExtractionAndStartsPlayback()
     QVERIFY(manager.session(result.sessionId)->state == PlaybackState::Playing);
 }
 
-void PlayerManagerTest::stopKeepsSessionAndResumes()
+void PlayerManagerTest::pauseKeepsStreamLoadedAndResumes()
+{
+    Config config;
+    FakeBackendFactory factory;
+    FakeExtractor extractor;
+    PlayerManager manager(factory, extractor, config);
+
+    const auto result = manager.openChannel(makeChannel(QStringLiteral("streamer")));
+    FakeBackend* backend = factory.created.first();
+    extractor.complete(makeStream());
+    backend->emitState(PlaybackState::Playing);
+
+    manager.pause(result.sessionId);
+
+    QCOMPARE(manager.sessionCount(), 1);
+    QCOMPARE(backend->pauseCount, 1);
+    QCOMPARE(backend->stopCount, 0);
+    QCOMPARE(backend->loadCount, 1);
+    QCOMPARE(*factory.releaseCounts.first(), 0);
+    QVERIFY(manager.session(result.sessionId)->state == PlaybackState::Paused);
+
+    // Resuming a paused stream does not reload or re-extract it.
+    manager.play(result.sessionId);
+    QCOMPARE(backend->playCount, 1);
+    QCOMPARE(backend->loadCount, 1);
+    QCOMPARE(extractor.extractCount, 1);
+    backend->emitState(PlaybackState::Playing);
+    QVERIFY(manager.session(result.sessionId)->state == PlaybackState::Playing);
+}
+
+void PlayerManagerTest::stopEndsPlaybackAndReloadsOnPlay()
 {
     Config config;
     FakeBackendFactory factory;
@@ -266,15 +299,71 @@ void PlayerManagerTest::stopKeepsSessionAndResumes()
     manager.stop(result.sessionId);
 
     QCOMPARE(manager.sessionCount(), 1);
-    QCOMPARE(backend->pauseCount, 1);
+    QCOMPARE(backend->stopCount, 1);
+    QCOMPARE(backend->pauseCount, 0);
     QCOMPARE(*factory.releaseCounts.first(), 0);
+    QCOMPARE(backend->loadCount, 1);
     QVERIFY(manager.session(result.sessionId)->state == PlaybackState::Stopped);
-    QCOMPARE(backend->loadCount, 1);
 
-    // A fresh stream resumes without re-extraction.
+    // A fresh stream is loaded again because the stop released the file.
     manager.play(result.sessionId);
-    QCOMPARE(backend->playCount, 1);
-    QCOMPARE(backend->loadCount, 1);
+    QCOMPARE(backend->playCount, 0);
+    QCOMPARE(backend->loadCount, 2);
+    QVERIFY(manager.session(result.sessionId)->state == PlaybackState::Starting);
+    backend->emitState(PlaybackState::Playing);
+    QVERIFY(manager.session(result.sessionId)->state == PlaybackState::Playing);
+}
+
+void PlayerManagerTest::stopWhileResolvingCancelsExtraction()
+{
+    Config config;
+    FakeBackendFactory factory;
+    FakeExtractor extractor;
+    PlayerManager manager(factory, extractor, config);
+
+    const auto result = manager.openChannel(makeChannel(QStringLiteral("streamer")));
+    FakeBackend* backend = factory.created.first();
+    QVERIFY(manager.session(result.sessionId)->state == PlaybackState::Resolving);
+    QCOMPARE(extractor.extractCount, 1);
+
+    manager.stop(result.sessionId);
+
+    QCOMPARE(backend->stopCount, 1);
+    QCOMPARE(extractor.cancelCount, 1);
+    QVERIFY(manager.session(result.sessionId)->state == PlaybackState::Stopped);
+
+    // A late result for the cancelled request must not start playback.
+    extractor.complete(makeStream());
+    QVERIFY(manager.session(result.sessionId)->state == PlaybackState::Stopped);
+    QCOMPARE(backend->loadCount, 0);
+}
+
+void PlayerManagerTest::restartReextractsAndReloads()
+{
+    Config config;
+    FakeBackendFactory factory;
+    FakeExtractor extractor;
+    PlayerManager manager(factory, extractor, config);
+
+    const auto result = manager.openChannel(makeChannel(QStringLiteral("streamer")));
+    FakeBackend* backend = factory.created.first();
+    extractor.complete(makeStream());
+    backend->emitState(PlaybackState::Playing);
+    QCOMPARE(extractor.extractCount, 1);
+
+    manager.restart(result.sessionId);
+
+    QCOMPARE(backend->stopCount, 1);
+    QCOMPARE(extractor.extractCount, 2);
+    QVERIFY(manager.session(result.sessionId)->state == PlaybackState::Resolving);
+
+    // The stop event of the previous file must not override Resolving.
+    backend->emitState(PlaybackState::Stopped);
+    QVERIFY(manager.session(result.sessionId)->state == PlaybackState::Resolving);
+
+    extractor.complete(makeStream());
+    QCOMPARE(backend->loadCount, 2);
+    QVERIFY(manager.session(result.sessionId)->state == PlaybackState::Starting);
     backend->emitState(PlaybackState::Playing);
     QVERIFY(manager.session(result.sessionId)->state == PlaybackState::Playing);
 }

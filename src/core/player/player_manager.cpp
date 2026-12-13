@@ -96,18 +96,37 @@ void PlayerManager::closeSession(const QString& sessionId)
     }
 }
 
+void PlayerManager::pause(const QString& sessionId)
+{
+    PlayerSession* session = findSession(sessionId);
+    if (!session || !session->backend) {
+        return;
+    }
+    if (session->state != PlaybackState::Playing) {
+        return;
+    }
+
+    session->backend->pause();
+    setState(*session, PlaybackState::Paused);
+}
+
 void PlayerManager::stop(const QString& sessionId)
 {
     PlayerSession* session = findSession(sessionId);
     if (!session || !session->backend) {
         return;
     }
-    if (!isPlaybackActive(session->state) && session->state != PlaybackState::Stopped) {
+    if (!isPlaybackActive(session->state) && session->state != PlaybackState::Resolving) {
         return;
     }
 
-    session->stopRequested = true;
-    session->backend->pause();
+    // A stream that is still resolving must not start playing after a stop.
+    if (!session->pendingRequestId.isEmpty()) {
+        m_extractor.cancel(session->pendingRequestId);
+        session->pendingRequestId.clear();
+    }
+
+    session->backend->stop();
     setState(*session, PlaybackState::Stopped);
 }
 
@@ -128,14 +147,30 @@ void PlayerManager::play(const QString& sessionId)
         return;
     }
 
-    session->stopRequested = false;
-
-    if (session->state == PlaybackState::Stopped && isStreamStale(session->stream)) {
-        beginExtraction(*session, session->qualityId);
+    if (session->state == PlaybackState::Stopped || session->state == PlaybackState::Idle) {
+        // A stopped backend has no file loaded, so resume by loading the cached
+        // URL again unless it is stale.
+        if (isStreamStale(session->stream)) {
+            beginExtraction(*session, session->qualityId);
+            return;
+        }
+        startPlayback(*session);
         return;
     }
 
     session->backend->play();
+}
+
+void PlayerManager::restart(const QString& sessionId)
+{
+    PlayerSession* session = findSession(sessionId);
+    if (!session || !session->backend) {
+        return;
+    }
+
+    // End the current playback immediately and resolve a fresh stream URL.
+    session->backend->stop();
+    beginExtraction(*session, session->qualityId);
 }
 
 void PlayerManager::setQuality(const QString& sessionId, const QString& qualityId)
@@ -290,11 +325,12 @@ void PlayerManager::connectBackend(PlayerSession& session)
     const QString sessionId = session.id;
 
     connect(backend, &IPlayerBackend::stateChanged, this, [this, rawSession, sessionId](PlaybackState state) {
-        if (state == PlaybackState::Paused && rawSession->stopRequested) {
+        // While a new URL is being resolved, the backend still reports events
+        // for the previous stream; they must not override the Resolving state.
+        if (!rawSession->pendingRequestId.isEmpty()) {
             return;
         }
         if (state == PlaybackState::Playing) {
-            rawSession->stopRequested = false;
             rawSession->error.clear();
         }
         if (rawSession->state == state) {
@@ -324,7 +360,6 @@ void PlayerManager::beginExtraction(PlayerSession& session, const QString& quali
 
     session.qualityId = qualityId;
     session.error.clear();
-    session.stopRequested = false;
 
     const QString requestId = QUuid::createUuid().toString(QUuid::WithoutBraces);
     session.pendingRequestId = requestId;
