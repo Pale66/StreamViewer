@@ -2,6 +2,7 @@
 
 #include "core/channel/channel.h"
 
+#include <QElapsedTimer>
 #include <QFrame>
 
 class PlayerManager;
@@ -40,15 +41,16 @@ signals:
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
+    void showEvent(QShowEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
 
 private:
     void buildUi();
     void ensureRenderSurface();
-    void installHoverTracking(QWidget* widget);
-    void showControls();
-    void scheduleControlsHide();
-    void hideControlsIfIdle();
+    void installClickFilters(QWidget* widget);
+    void updateControlsVisibility();
     void setControlsVisible(bool visible);
+    void updateCursorVisibility();
     void updateOverlayStacking();
     void updateQualityChoices();
     void updateMuteAppearance(bool muted);
@@ -59,14 +61,19 @@ private:
     Channel m_channel;
 
     QWidget* m_videoArea = nullptr;
-    // Invisible strip at the bottom edge that reveals the control bar; it is
-    // what the pointer must reach, because the bar itself is hidden.
-    QWidget* m_hoverZone = nullptr;
     QWidget* m_controls = nullptr;
     QWidget* m_statusOverlay = nullptr;
     QLabel* m_statusText = nullptr;
     MpvRenderWidget* m_render = nullptr;
-    QTimer* m_hideTimer = nullptr;
+    // Polls the pointer so the bar appears only over its own area; see
+    // updateControlsVisibility().
+    QTimer* m_revealTimer = nullptr;
+    // Counts how long the pointer has been away from that area.
+    QElapsedTimer m_outsideTimer;
+    // Counts how long the pointer has been still, for hiding it in full screen.
+    QElapsedTimer m_cursorIdleTimer;
+    QPoint m_lastCursorPos;
+    int m_barHeight = 0;
 
     QLabel* m_titleLabel = nullptr;
     QLabel* m_stateLabel = nullptr;
@@ -84,5 +91,7 @@ private:
 
     bool m_active = false;
     bool m_updating = false;
+    bool m_fullscreen = false;
+    bool m_cursorHidden = false;
     QStringList m_lastQualityIds;
 };

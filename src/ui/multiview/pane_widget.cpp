@@ -29,8 +29,13 @@ namespace {
 
 constexpr int kControlIconSize = 16;
 constexpr int kOverlayIconSize = 22;
-// Delay before the control bar hides after the pointer leaves it.
+// How often the pointer position is checked to reveal or hide the control bar.
+constexpr int kRevealPollIntervalMs = 100;
+// The bar hides this long after the pointer leaves its area.
 constexpr int kControlsHideDelayMs = 2000;
+// Tolerance above the bar's top edge, so its first pixels still count as the
+// bar area (the pane frame border and small height differences).
+constexpr int kBarAreaSlack = 6;
 // Gap between the quality flyout and the control bar it opens above.
 constexpr int kQualityPopupGap = 2;
 
@@ -182,6 +187,9 @@ PaneWidget::PaneWidget(const QString& sessionId, PlayerManager& manager, QWidget
 
 PaneWidget::~PaneWidget()
 {
+    if (m_cursorHidden) {
+        unsetCursor();
+    }
     releaseRenderSurface();
 }
 
@@ -206,12 +214,6 @@ void PaneWidget::buildUi()
     auto* videoLayout = new QGridLayout(m_videoArea);
     videoLayout->setContentsMargins(0, 0, 0, 0);
     videoLayout->setSpacing(0);
-
-    // Transparent strip: it is the only way to notice the pointer reaching the
-    // bottom edge while the control bar itself is hidden.
-    m_hoverZone = new QWidget(m_videoArea);
-    m_hoverZone->setObjectName(QStringLiteral("paneHoverZone"));
-    m_hoverZone->setAutoFillBackground(false);
 
     m_controls = new QWidget(m_videoArea);
     m_controls->setObjectName(QStringLiteral("paneControls"));
@@ -316,10 +318,9 @@ void PaneWidget::buildUi()
     controlsLayout->addWidget(m_disconnectButton);
 
     videoLayout->addWidget(m_controls, 0, 0, Qt::AlignBottom);
-    videoLayout->addWidget(m_hoverZone, 0, 0, Qt::AlignBottom);
-    // The reveal strip covers exactly the bar, so revealing and hiding cannot
-    // fight each other as the pointer crosses the edge.
-    m_hoverZone->setFixedHeight(m_controls->sizeHint().height());
+    // The reveal area is exactly where the bar sits, so the pointer has to
+    // reach the bottom strip of the pane to bring it back.
+    m_barHeight = qMax(m_controls->sizeHint().height(), m_controls->minimumSizeHint().height());
     updateOverlayStacking();
 
     connect(m_playButton, &QToolButton::clicked, this, [this]() { m_manager.play(m_sessionId); });
@@ -357,12 +358,14 @@ void PaneWidget::buildUi()
         updateMuteAppearance(muted);
     });
 
-    m_hideTimer = new QTimer(this);
-    m_hideTimer->setSingleShot(true);
-    m_hideTimer->setInterval(kControlsHideDelayMs);
-    connect(m_hideTimer, &QTimer::timeout, this, &PaneWidget::hideControlsIfIdle);
+    m_revealTimer = new QTimer(this);
+    m_revealTimer->setInterval(kRevealPollIntervalMs);
+    connect(m_revealTimer, &QTimer::timeout, this, &PaneWidget::updateControlsVisibility);
 
-    installHoverTracking(m_videoArea);
+    m_cursorIdleTimer.start();
+    m_lastCursorPos = QCursor::pos();
+
+    installClickFilters(m_videoArea);
 }
 
 void PaneWidget::ensureRenderSurface()
@@ -386,9 +389,9 @@ void PaneWidget::ensureRenderSurface()
     updateOverlayStacking();
 }
 
-// Hover tracking has to reach every widget that can sit under the pointer:
-// the pane frame itself never sees enter/leave because its children take them.
-void PaneWidget::installHoverTracking(QWidget* widget)
+// Presses anywhere in the video area activate the pane; the filters make sure
+// clicks on the render surface and on the overlays are not lost.
+void PaneWidget::installClickFilters(QWidget* widget)
 {
     if (!widget) {
         return;
@@ -396,48 +399,60 @@ void PaneWidget::installHoverTracking(QWidget* widget)
     widget->installEventFilter(this);
     const auto children = widget->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly);
     for (QWidget* child : children) {
-        installHoverTracking(child);
+        installClickFilters(child);
     }
 }
 
 // The render surface and the status overlay are raised when they appear; the
-// reveal strip must stay above both and the bar above the strip.
+// control bar has to stay above both.
 void PaneWidget::updateOverlayStacking()
 {
     m_statusOverlay->raise();
-    m_hoverZone->raise();
     m_controls->raise();
 }
 
-void PaneWidget::showControls()
+// The bar belongs to the bottom strip of the pane: it is shown while the
+// pointer is over that strip and hides once the pointer has been away for a
+// couple of seconds. Polling the pointer keeps both directions symmetric, which
+// widget enter/leave events cannot do reliably for an overlay.
+void PaneWidget::updateControlsVisibility()
 {
-    m_hideTimer->stop();
-    setControlsVisible(true);
-}
-
-void PaneWidget::scheduleControlsHide()
-{
-    m_hideTimer->start();
-}
-
-void PaneWidget::hideControlsIfIdle()
-{
-    // Never pull the bar away during a drag or from under an open popup; check
-    // again later instead, so the bar still hides once that interaction ends.
-    if (QApplication::mouseButtons() != Qt::NoButton || QApplication::activePopupWidget()) {
-        m_hideTimer->start();
+    if (!isVisible()) {
         return;
     }
-    const QWidget* focus = QApplication::focusWidget();
-    if (focus && (focus == m_controls || m_controls->isAncestorOf(focus))) {
-        return;
-    }
+
+    const int barHeight = m_controls->height() > 0 ? m_controls->height() : m_barHeight;
     const QPoint cursor = QCursor::pos();
-    const QRect controlsRect(m_controls->mapToGlobal(QPoint(0, 0)), m_controls->size());
-    if (controlsRect.contains(cursor)) {
+    if (cursor != m_lastCursorPos) {
+        m_lastCursorPos = cursor;
+        m_cursorIdleTimer.restart();
+    }
+    const QPoint local = mapFromGlobal(cursor);
+    const bool insideBarArea = rect().contains(local) && local.y() >= height() - barHeight - kBarAreaSlack;
+
+    if (insideBarArea) {
+        m_outsideTimer.invalidate();
+        setControlsVisible(true);
+        updateCursorVisibility();
         return;
     }
-    setControlsVisible(false);
+
+    // An open quality list keeps the bar on screen; the countdown starts over
+    // once it is closed.
+    if (QApplication::activePopupWidget() || !m_controls->isVisible()) {
+        m_outsideTimer.invalidate();
+        updateCursorVisibility();
+        return;
+    }
+
+    if (!m_outsideTimer.isValid()) {
+        m_outsideTimer.start();
+    }
+    if (m_outsideTimer.elapsed() >= kControlsHideDelayMs) {
+        setControlsVisible(false);
+        m_outsideTimer.invalidate();
+    }
+    updateCursorVisibility();
 }
 
 void PaneWidget::setControlsVisible(bool visible)
@@ -448,6 +463,24 @@ void PaneWidget::setControlsVisible(bool visible)
     m_controls->setVisible(visible);
     if (visible) {
         m_controls->raise();
+    }
+    updateCursorVisibility();
+}
+
+// In screen-wide full screen the pointer disappears once it has been still for
+// a moment and the bar is not showing, so the picture stays clean.
+void PaneWidget::updateCursorVisibility()
+{
+    const bool hide = m_fullscreen && !m_controls->isVisible()
+        && m_cursorIdleTimer.elapsed() >= kControlsHideDelayMs;
+    if (hide == m_cursorHidden) {
+        return;
+    }
+    m_cursorHidden = hide;
+    if (hide) {
+        setCursor(Qt::BlankCursor);
+    } else {
+        unsetCursor();
     }
 }
 
@@ -490,6 +523,13 @@ void PaneWidget::setFocusState(bool maximized, bool fullscreen)
     m_fullscreenButton->setToolTip(fullscreen
         ? QStringLiteral("Leave screen-wide full screen.")
         : QStringLiteral("Show this player in screen-wide full screen."));
+
+    m_fullscreen = fullscreen;
+    if (fullscreen) {
+        m_lastCursorPos = QCursor::pos();
+        m_cursorIdleTimer.restart();
+    }
+    updateCursorVisibility();
 }
 
 void PaneWidget::updateMuteAppearance(bool muted)
@@ -618,28 +658,34 @@ void PaneWidget::setStateMessage(const QString& message, bool showRetry)
 
 bool PaneWidget::eventFilter(QObject* watched, QEvent* event)
 {
-    auto* widget = qobject_cast<QWidget*>(watched);
-    const bool onControls = widget && (widget == m_controls || m_controls->isAncestorOf(widget));
-    const bool onHoverZone = widget && widget == m_hoverZone;
-
-    switch (event->type()) {
-    case QEvent::Enter:
-        if (onControls || onHoverZone) {
-            showControls();
-        }
-        break;
-    case QEvent::Leave:
-        if (onControls || onHoverZone) {
-            scheduleControlsHide();
-        }
-        break;
-    case QEvent::MouseButtonPress:
+    if (event->type() == QEvent::MouseButtonPress) {
+        auto* widget = qobject_cast<QWidget*>(watched);
+        const bool onControls = widget && (widget == m_controls || m_controls->isAncestorOf(widget));
         if (!onControls) {
             emit activated(m_sessionId);
         }
-        break;
-    default:
-        break;
     }
     return QFrame::eventFilter(watched, event);
+}
+
+void PaneWidget::showEvent(QShowEvent* event)
+{
+    QFrame::showEvent(event);
+    m_revealTimer->start();
+    m_outsideTimer.invalidate();
+    m_lastCursorPos = QCursor::pos();
+    m_cursorIdleTimer.restart();
+}
+
+void PaneWidget::hideEvent(QHideEvent* event)
+{
+    QFrame::hideEvent(event);
+    m_revealTimer->stop();
+    m_outsideTimer.invalidate();
+    setControlsVisible(false);
+    // A hidden pane is not under the pointer, so never leave a blank cursor set.
+    if (m_cursorHidden) {
+        m_cursorHidden = false;
+        unsetCursor();
+    }
 }
