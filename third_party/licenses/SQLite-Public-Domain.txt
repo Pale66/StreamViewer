@@ -1,0 +1,5 @@
+SQLite is in the public domain. The SQLite source code is not licensed under copyright terms; see the official notice:
+
+https://sqlite.org/copyright.html
+
+Version used: 3.55.0 (amalgamation).
