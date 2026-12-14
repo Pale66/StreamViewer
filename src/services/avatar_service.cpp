@@ -341,7 +341,11 @@ void AvatarService::failAttempt(Entry& entry)
 {
     ++entry.failures;
     entry.stage = Stage::Idle;
-    entry.nextDue = QDateTime::currentDateTimeUtc().addSecs(retryDelaySeconds(entry.failures));
+    const qint64 delay = retryDelaySeconds(entry.failures);
+    entry.nextDue = QDateTime::currentDateTimeUtc().addSecs(delay);
+    qWarning("No avatar found for channel %lld after trying %lld lookup(s); retrying in %llds.",
+             static_cast<long long>(entry.channel.id),
+             static_cast<long long>(entry.lookupUrls.size()), static_cast<long long>(delay));
 
     // Keep a previously stored image; only an empty tile falls back.
     if (!m_cached.contains(entry.channel.id)) {
