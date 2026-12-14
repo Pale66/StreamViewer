@@ -160,5 +160,28 @@ bool Database::migrate(QString* error)
         }
     }
 
+    if (version < 2) {
+        if (!exec(m_db, "BEGIN IMMEDIATE;", error)) {
+            return false;
+        }
+
+        // Avatars live next to the channel list so startup can render them
+        // without any network access. Deleting a channel deletes its avatar.
+        const bool created = exec(m_db,
+                                  "CREATE TABLE IF NOT EXISTS channel_avatars ("
+                                  "  channel_id INTEGER PRIMARY KEY"
+                                  "    REFERENCES channels(id) ON DELETE CASCADE,"
+                                  "  image BLOB NOT NULL,"
+                                  "  source_url TEXT NOT NULL,"
+                                  "  fetched_at TEXT NOT NULL"
+                                  ");",
+                                  error);
+
+        if (!created || !exec(m_db, "PRAGMA user_version=2;", error) || !exec(m_db, "COMMIT;", error)) {
+            exec(m_db, "ROLLBACK;", nullptr);
+            return false;
+        }
+    }
+
     return true;
 }

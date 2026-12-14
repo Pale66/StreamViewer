@@ -1,8 +1,13 @@
+#include "database/avatar_store.h"
 #include "database/channel_store.h"
 #include "database/database.h"
 
 #include <QDateTime>
 #include <QFileInfo>
+#include <QImage>
+#include <QSqlDatabase>
+#include <QSqlError>
+#include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -32,6 +37,9 @@ private slots:
     void addsLoadsAndRemovesChannels();
     void rejectsDuplicateChannel();
     void persistsAcrossReopen();
+    void storesAndLoadsAvatars();
+    void removesAvatarWithChannel();
+    void upgradesVersionOneDatabase();
 };
 
 void DatabaseTest::openAndMigrate()
@@ -171,6 +179,143 @@ void DatabaseTest::persistsAcrossReopen()
     const QList<Channel> channels = store.load(&error);
     QCOMPARE(channels.size(), 1);
     QCOMPARE(channels.first().platformChannelId, QStringLiteral("streamer"));
+}
+
+void DatabaseTest::storesAndLoadsAvatars()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+
+    Database database(directory.filePath(QStringLiteral("channels.db")));
+    QString error;
+    QVERIFY2(database.open(&error), qPrintable(error));
+    QVERIFY2(database.migrate(&error), qPrintable(error));
+
+    ChannelStore channels(database);
+    Channel channel = sampleChannel();
+    QVERIFY2(channels.add(&channel, &error), qPrintable(error));
+
+    AvatarStore avatars(database);
+    QVERIFY(avatars.load(&error).isEmpty());
+
+    QImage image(4, 4, QImage::Format_ARGB32);
+    image.fill(QColor(0x3d, 0x7e, 0xff));
+    const QDateTime fetchedAt =
+        QDateTime::fromString(QStringLiteral("2026-12-14T08:15:30.250Z"), Qt::ISODateWithMs);
+
+    const StoredAvatar stored{channel.id, image, QStringLiteral("https://files.kick.com/a.webp"), fetchedAt};
+    QVERIFY2(avatars.save(stored, &error), qPrintable(error));
+
+    const QList<StoredAvatar> loaded = avatars.load(&error);
+    QCOMPARE(loaded.size(), 1);
+    QCOMPARE(loaded.first().channelId, channel.id);
+    QCOMPARE(loaded.first().image.size(), image.size());
+    QCOMPARE(loaded.first().image.pixelColor(0, 0), image.pixelColor(0, 0));
+    QCOMPARE(loaded.first().sourceUrl, stored.sourceUrl);
+    QCOMPARE(loaded.first().fetchedAt.toUTC(), fetchedAt.toUTC());
+
+    // Saving again updates the single row instead of adding another one.
+    QImage replacement(2, 2, QImage::Format_ARGB32);
+    replacement.fill(Qt::red);
+    QVERIFY2(avatars.save({channel.id, replacement, QStringLiteral("https://files.kick.com/b.png"),
+                           fetchedAt.addDays(1)},
+                          &error),
+             qPrintable(error));
+    const QList<StoredAvatar> updated = avatars.load(&error);
+    QCOMPARE(updated.size(), 1);
+    QCOMPARE(updated.first().image.size(), replacement.size());
+    QCOMPARE(updated.first().sourceUrl, QStringLiteral("https://files.kick.com/b.png"));
+
+    QVERIFY2(avatars.remove(channel.id, &error), qPrintable(error));
+    QVERIFY(avatars.load(&error).isEmpty());
+
+    QVERIFY(!avatars.save(StoredAvatar{}, &error));
+    QVERIFY(!error.isEmpty());
+}
+
+void DatabaseTest::removesAvatarWithChannel()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+
+    Database database(directory.filePath(QStringLiteral("channels.db")));
+    QString error;
+    QVERIFY2(database.open(&error), qPrintable(error));
+    QVERIFY2(database.migrate(&error), qPrintable(error));
+
+    ChannelStore channels(database);
+    Channel channel = sampleChannel();
+    QVERIFY2(channels.add(&channel, &error), qPrintable(error));
+
+    AvatarStore avatars(database);
+    QImage image(4, 4, QImage::Format_ARGB32);
+    image.fill(Qt::green);
+    QVERIFY2(avatars.save({channel.id, image, QStringLiteral("https://example/avatar.png"),
+                           QDateTime::currentDateTimeUtc()},
+                          &error),
+             qPrintable(error));
+
+    QVERIFY2(channels.remove(channel.id, &error), qPrintable(error));
+    QVERIFY(avatars.load(&error).isEmpty());
+}
+
+void DatabaseTest::upgradesVersionOneDatabase()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString path = directory.filePath(QStringLiteral("channels.db"));
+
+    // Recreate the version 1 schema exactly as the previous release left it.
+    {
+        QSqlDatabase legacy = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"),
+                                                        QStringLiteral("legacy-v1"));
+        legacy.setDatabaseName(path);
+        QVERIFY2(legacy.open(), qPrintable(legacy.lastError().text()));
+
+        QSqlQuery query(legacy);
+        QVERIFY(query.exec(QStringLiteral(
+            "CREATE TABLE channels ("
+            " id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            " platform_id TEXT NOT NULL,"
+            " platform_channel_id TEXT NOT NULL,"
+            " canonical_url TEXT NOT NULL,"
+            " display_name TEXT NOT NULL,"
+            " probe_url TEXT NOT NULL,"
+            " thumbnail_url TEXT NOT NULL DEFAULT '',"
+            " online INTEGER NOT NULL DEFAULT 0,"
+            " last_checked TEXT,"
+            " added_at TEXT NOT NULL,"
+            " UNIQUE(platform_id, platform_channel_id));")));
+        QVERIFY(query.exec(QStringLiteral(
+            "INSERT INTO channels (platform_id, platform_channel_id, canonical_url, display_name,"
+            " probe_url, added_at) VALUES ('twitch', 'streamer', 'https://www.twitch.tv/streamer',"
+            " 'Streamer', 'https://www.twitch.tv/streamer', '2026-12-01T00:00:00.000Z');")));
+        QVERIFY(query.exec(QStringLiteral("PRAGMA user_version=1;")));
+        legacy.close();
+    }
+    QSqlDatabase::removeDatabase(QStringLiteral("legacy-v1"));
+
+    Database database(path);
+    QString error;
+    QVERIFY2(database.open(&error), qPrintable(error));
+    QCOMPARE(database.schemaVersion(), 1);
+    QVERIFY2(database.migrate(&error), qPrintable(error));
+    QCOMPARE(database.schemaVersion(), Database::kSchemaVersion);
+
+    ChannelStore channels(database);
+    const QList<Channel> loaded = channels.load(&error);
+    QCOMPARE(loaded.size(), 1);
+    QCOMPARE(loaded.first().displayName, QStringLiteral("Streamer"));
+
+    AvatarStore avatars(database);
+    QVERIFY(avatars.load(&error).isEmpty());
+    QImage image(2, 2, QImage::Format_ARGB32);
+    image.fill(Qt::blue);
+    QVERIFY2(avatars.save({loaded.first().id, image, QStringLiteral("https://example/avatar.png"),
+                           QDateTime::currentDateTimeUtc()},
+                          &error),
+             qPrintable(error));
+    QCOMPARE(avatars.load(&error).size(), 1);
 }
 
 QTEST_GUILESS_MAIN(DatabaseTest)

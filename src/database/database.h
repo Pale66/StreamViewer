@@ -8,7 +8,7 @@ struct sqlite3;
 class Database
 {
 public:
-    static constexpr int kSchemaVersion = 1;
+    static constexpr int kSchemaVersion = 2;
 
     explicit Database(QString path);
     ~Database();
