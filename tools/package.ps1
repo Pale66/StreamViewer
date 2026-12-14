@@ -60,6 +60,13 @@ $deployArgs = @(
 & $windeployqt @deployArgs
 if ($LASTEXITCODE -ne 0) { throw 'windeployqt failed.' }
 
+# Platform profile images are WebP. Image formats come from the qtimageformats
+# addon, and windeployqt only copies what the kit contains.
+$webpPlugin = Join-Path $dist 'imageformats\qwebp.dll'
+if (-not (Test-Path $webpPlugin)) {
+    throw 'qwebp.dll is missing from the package. Re-run tools/fetch-deps.ps1 so the Qt imageformats addon is installed.'
+}
+
 $binaries = @(
     @{ Name = 'yt-dlp.exe'; Path = Join-Path $ThirdParty 'bin\yt-dlp.exe' },
     @{ Name = 'ffmpeg.exe'; Path = Join-Path $ThirdParty 'ffmpeg\bin\ffmpeg.exe' }

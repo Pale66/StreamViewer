@@ -200,13 +200,46 @@ function Get-QtArchive([string]$RepoUrl, [string]$PackageName, [string]$PackageV
     return $destination
 }
 
+function Install-QtPackage {
+    param(
+        [xml]$Metadata,
+        [string]$RepoUrl,
+        [string]$PackageName,
+        [string]$PackageVersion,
+        [string]$Destination
+    )
+
+    $package = @($Metadata.Updates.PackageUpdate) | Where-Object { $_.Name -eq $PackageName }
+    if (-not $package) {
+        throw "Package $PackageName was not found in $($RepoUrl)Updates.xml. Qt changed the repository layout; update tools/fetch-deps.ps1."
+    }
+    if ($package.Version -ne $PackageVersion) {
+        throw "Qt package $PackageName has version $($package.Version), but third_party/versions.json pins $PackageVersion. Update the pin deliberately and re-run."
+    }
+
+    $archives = @($package.DownloadableArchives -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if ($archives.Count -eq 0) {
+        throw "Package $PackageName lists no downloadable archives."
+    }
+
+    foreach ($archiveName in $archives) {
+        $archivePath = Get-QtArchive $RepoUrl $PackageName $PackageVersion $archiveName
+        Write-Step "extracting $archiveName"
+        Expand-SevenZip $archivePath $Destination -KeepDestination
+    }
+}
+
 function Install-Qt {
     $qt = $script:Versions.qt
     $qtKit = Join-Path $QtRoot (Join-Path $qt.version $qt.archDir)
     $qtMarker = Join-Path $qtKit 'bin\qmake.exe'
     $qtConfig = Join-Path $qtKit 'lib\cmake\Qt6\Qt6Config.cmake'
+    # Platform profile images are WebP. The plugin ships in a separate addon
+    # package, so its presence decides whether the kit is complete.
+    $qtWebpPlugin = Join-Path $qtKit 'plugins\imageformats\qwebp.dll'
 
-    if ((Test-Path $qtMarker) -and (Test-Path $qtConfig) -and -not $Force) {
+    $baseInstalled = (Test-Path $qtMarker) -and (Test-Path $qtConfig)
+    if ($baseInstalled -and (Test-Path $qtWebpPlugin) -and -not $Force) {
         Write-Step "Qt $($qt.version) $($qt.archDir): already installed"
         return $qtKit
     }
@@ -217,30 +250,25 @@ function Install-Qt {
     Get-FileFromUrl ($repoUrl + 'Updates.xml') $metadataPath
 
     [xml]$metadata = Get-Content $metadataPath -Raw
-    $package = @($metadata.Updates.PackageUpdate) | Where-Object { $_.Name -eq $qt.package }
-    if (-not $package) {
-        throw "Package $($qt.package) was not found in $($repoUrl)Updates.xml. Qt changed the repository layout; update tools/fetch-deps.ps1."
-    }
-    if ($package.Version -ne $qt.packageVersion) {
-        throw "Qt package version is $($package.Version), but third_party/versions.json pins $($qt.packageVersion). Update the pin deliberately and re-run."
-    }
 
-    $archives = @($package.DownloadableArchives -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-    if ($archives.Count -eq 0) {
-        throw "Package $($qt.package) lists no downloadable archives."
+    if (-not $baseInstalled -or $Force) {
+        if (Test-Path $qtKit) { Remove-Item $qtKit -Recurse -Force }
+        New-Item -ItemType Directory -Force -Path $qtKit | Out-Null
+        Install-QtPackage $metadata $repoUrl $qt.package $qt.packageVersion $qtKit
+    } else {
+        Write-Step "Qt $($qt.version) base: already installed"
     }
 
-    if (Test-Path $qtKit) { Remove-Item $qtKit -Recurse -Force }
-    New-Item -ItemType Directory -Force -Path $qtKit | Out-Null
-
-    foreach ($archiveName in $archives) {
-        $archivePath = Get-QtArchive $repoUrl $qt.package $qt.packageVersion $archiveName
-        Write-Step "extracting $archiveName"
-        Expand-SevenZip $archivePath $qtKit -KeepDestination
+    foreach ($addon in @($qt.addons)) {
+        if ($null -eq $addon) { continue }
+        Install-QtPackage $metadata $repoUrl $addon.package $addon.packageVersion $qtKit
     }
 
     if (-not (Test-Path $qtMarker) -or -not (Test-Path $qtConfig)) {
         throw "Qt was extracted to $qtKit, but bin\qmake.exe or lib\cmake\Qt6\Qt6Config.cmake is missing. The archive layout changed; update tools/fetch-deps.ps1."
+    }
+    if (-not (Test-Path $qtWebpPlugin)) {
+        throw "Qt image formats plugin (plugins\imageformats\qwebp.dll) is missing from $qtKit. Platform avatars cannot be decoded without it."
     }
 
     return $qtKit

@@ -15,6 +15,7 @@ set(STREAMVIEWER_TESTS
     test_channel
     test_config
     test_database
+    test_image
     test_player_manager
 )
 

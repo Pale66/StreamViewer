@@ -9,7 +9,14 @@
     "repoFolder": "qt6_6121",
     "archFolder": "qt6_6121_msvc2022_64",
     "package": "qt.qt6.6121.win64_msvc2022_64",
-    "packageVersion": "6.12.1-0-202611180427"
+    "packageVersion": "6.12.1-0-202611180427",
+    "addons": [
+      {
+        "comment": "WebP image plugin; platform profile images use it.",
+        "package": "qt.qt6.6121.addons.qtimageformats.win64_msvc2022_64",
+        "packageVersion": "6.12.1-0-202611180427"
+      }
+    ]
   },
   "libmpv": {
     "version": "20261210",
