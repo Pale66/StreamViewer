@@ -133,4 +133,16 @@ if ($stillMissing.Count -gt 0) {
     throw "Compiler runtime DLLs missing from the package: $($stillMissing -join ', ')"
 }
 
+$licenseSource = Join-Path $ThirdParty 'licenses'
+$noticesSource = Join-Path $RepoRoot 'THIRD_PARTY_NOTICES.md'
+if (-not (Test-Path $licenseSource)) {
+    throw 'Third-party license texts are missing. Restore third_party/licenses from the repository.'
+}
+if (-not (Test-Path $noticesSource)) {
+    throw 'THIRD_PARTY_NOTICES.md is missing.'
+}
+Write-Step 'bundling third-party license texts and notices'
+Copy-Item $licenseSource (Join-Path $dist 'licenses') -Recurse
+Copy-Item $noticesSource $dist
+
 Write-Step "package ready: $dist"
