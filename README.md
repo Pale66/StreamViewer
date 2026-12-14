@@ -187,7 +187,7 @@ Coverage includes URL recognition and channel identity parsing for all three pla
 
 ## Package
 
-The portable package includes `THIRD_PARTY_NOTICES.md` and the complete `licenses/` directory. The inventory is maintained in the repository root; the license texts are kept under `third_party/licenses/`.
+The portable package includes `THIRD_PARTY_NOTICES.md` and the complete `licenses/` directory. The inventory is maintained in the repository root; the license texts are kept under `third_party/licenses/`. When available, the package script also copies the Qt installation SBOM into `licenses/qt-sbom/`.
 
 ```powershell
 pwsh -File tools/package.ps1
