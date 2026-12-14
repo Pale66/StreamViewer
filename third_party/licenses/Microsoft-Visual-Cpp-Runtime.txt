@@ -1,0 +1,8 @@
+StreamViewer redistributes Microsoft Visual C++ runtime DLLs supplied with Visual Studio 2022 (MSVC v143): msvcp140.dll, msvcp140_1.dll, vcruntime140.dll and vcruntime140_1.dll.
+
+These files are Microsoft's proprietary runtime components and are redistributed under the applicable Microsoft Visual Studio 2022 license and redistribution terms. They are not relicensed under StreamViewer's GPL license.
+
+Microsoft's current redistribution documentation:
+https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution
+
+The applicable license/EULA supplied with the Visual Studio installation or redistributable package controls.
