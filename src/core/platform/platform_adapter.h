@@ -1,6 +1,7 @@
 #pragma once
 
-#include <QByteArray>
+#include "core/platform/avatar_source.h"
+
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -46,22 +47,12 @@ public:
         return QString();
     }
 
-    // URL of a page or JSON document that contains the channel's avatar. It is
-    // only probed for offline channels, where the live thumbnail is
-    // unavailable. An invalid URL means the platform offers no unauthenticated
-    // avatar lookup and the UI falls back to a generated placeholder.
-    virtual QUrl avatarLookupUrl(const QString& canonicalUrl, const QString& platformChannelId) const
+    // Describes where the platform exposes the channel's profile image. A null
+    // source means the platform offers no unauthenticated avatar lookup and the
+    // UI falls back to a generated placeholder.
+    virtual const IAvatarSource* avatarSource() const
     {
-        Q_UNUSED(canonicalUrl);
-        Q_UNUSED(platformChannelId);
-        return QUrl();
-    }
-
-    // Extracts the avatar image URL from the response of avatarLookupUrl().
-    virtual QString avatarUrlFromResponse(const QByteArray& response) const
-    {
-        Q_UNUSED(response);
-        return QString();
+        return nullptr;
     }
 
     // True when playback should hand the canonical page URL to the player and

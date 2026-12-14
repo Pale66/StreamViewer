@@ -1,6 +1,6 @@
 #include "platforms/youtube/youtube_adapter.h"
 
-#include "core/platform/metadata_utils.h"
+#include "core/platform/avatar_source.h"
 #include "core/platform/url_utils.h"
 
 #include <QUrlQuery>
@@ -20,6 +20,34 @@ bool YouTubeAdapter::matches(const QUrl& url) const
     return platform_url::isHostOrSubdomain(url, QStringLiteral("youtube.com"))
         || platform_url::isHost(url, QStringLiteral("youtu.be"));
 }
+
+namespace {
+
+// A single video has no channel profile to read an avatar from, so it reports
+// no lookup at all and the UI keeps the generated placeholder.
+class YouTubeAvatarSource final : public IAvatarSource
+{
+public:
+    QList<QUrl> lookupUrls(const QString& canonicalUrl, const QString& platformChannelId) const override
+    {
+        if (platformChannelId.startsWith(QStringLiteral("video:"))) {
+            return {};
+        }
+        return {QUrl(canonicalUrl)};
+    }
+
+    QString avatarUrl(int lookupIndex, const QByteArray& response) const override
+    {
+        return m_page.avatarUrl(lookupIndex, response);
+    }
+
+private:
+    OpenGraphAvatarSource m_page;
+};
+
+const YouTubeAvatarSource kYouTubeAvatarSource;
+
+} // namespace
 
 std::optional<ChannelUrl> YouTubeAdapter::makeVideo(const QString& videoId)
 {
@@ -116,19 +144,12 @@ QString YouTubeAdapter::thumbnailUrl(const QString& platformChannelId) const
     return QString();
 }
 
-QUrl YouTubeAdapter::avatarLookupUrl(const QString& canonicalUrl, const QString& platformChannelId) const
+const IAvatarSource* YouTubeAdapter::avatarSource() const
 {
-    // A single video has no channel profile to read an avatar from.
-    if (platformChannelId.startsWith(QStringLiteral("video:"))) {
-        return QUrl();
-    }
-    return QUrl(canonicalUrl);
-}
-
-QString YouTubeAdapter::avatarUrlFromResponse(const QByteArray& response) const
-{
-    // Channel pages expose the profile image as their Open Graph image.
-    return platform_metadata::openGraphImage(response);
+    // Channel and handle pages expose the profile image as their Open Graph
+    // image. A single video has no channel profile to read one from.
+    static const YouTubeAvatarSource source;
+    return &source;
 }
 
 bool YouTubeAdapter::prefersPagePlayback() const

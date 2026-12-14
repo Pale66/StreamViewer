@@ -132,41 +132,57 @@ void PlatformTest::avatarLookups()
 {
     PlatformRegistry registry;
 
-    const IPlatformAdapter* twitch = registry.adapterForId(QStringLiteral("twitch"));
-    QVERIFY(twitch != nullptr);
-    QCOMPARE(twitch->avatarLookupUrl(QStringLiteral("https://www.twitch.tv/somestreamer"),
-                                     QStringLiteral("somestreamer"))
-                 .toString(),
-             QStringLiteral("https://www.twitch.tv/somestreamer"));
-
     const QByteArray openGraph =
         "<html><head><meta property=\"og:image\" "
         "content=\"https://static-cdn.jtvnw.net/avatar.png\"></head></html>";
-    QCOMPARE(twitch->avatarUrlFromResponse(openGraph),
+
+    const IPlatformAdapter* twitch = registry.adapterForId(QStringLiteral("twitch"));
+    QVERIFY(twitch != nullptr);
+    const IAvatarSource* twitchSource = twitch->avatarSource();
+    QVERIFY(twitchSource != nullptr);
+    const QList<QUrl> twitchLookups =
+        twitchSource->lookupUrls(QStringLiteral("https://www.twitch.tv/somestreamer"),
+                                 QStringLiteral("somestreamer"));
+    QCOMPARE(twitchLookups.size(), 1);
+    QCOMPARE(twitchLookups.first().toString(), QStringLiteral("https://www.twitch.tv/somestreamer"));
+    QCOMPARE(twitchSource->avatarUrl(0, openGraph),
              QStringLiteral("https://static-cdn.jtvnw.net/avatar.png"));
-    QVERIFY(twitch->avatarUrlFromResponse("<html></html>").isEmpty());
+    QVERIFY(twitchSource->avatarUrl(0, "<html></html>").isEmpty());
 
     const IPlatformAdapter* kick = registry.adapterForId(QStringLiteral("kick"));
     QVERIFY(kick != nullptr);
-    QCOMPARE(kick->avatarLookupUrl(QStringLiteral("https://kick.com/xqc"), QStringLiteral("xqc")).toString(),
-             QStringLiteral("https://kick.com/api/v2/channels/xqc"));
-    QCOMPARE(kick->avatarUrlFromResponse(
-                 QByteArrayLiteral("{\"user\":{\"profile_pic\":\"https://files.kick.com/p.png\"}}")),
+    const IAvatarSource* kickSource = kick->avatarSource();
+    QVERIFY(kickSource != nullptr);
+    const QList<QUrl> kickLookups =
+        kickSource->lookupUrls(QStringLiteral("https://kick.com/xqc"), QStringLiteral("xqc"));
+    QCOMPARE(kickLookups.size(), 2);
+    QCOMPARE(kickLookups.at(0).toString(), QStringLiteral("https://kick.com/api/v2/channels/xqc"));
+    QCOMPARE(kickLookups.at(1).toString(), QStringLiteral("https://kick.com/xqc"));
+    QCOMPARE(kickSource->avatarUrl(
+                 0, QByteArrayLiteral("{\"user\":{\"profile_pic\":\"https://files.kick.com/p.png\"}}")),
              QStringLiteral("https://files.kick.com/p.png"));
+    QCOMPARE(kickSource->avatarUrl(1, openGraph),
+             QStringLiteral("https://static-cdn.jtvnw.net/avatar.png"));
+    QVERIFY(kickSource->avatarUrl(0, QByteArrayLiteral("<html></html>")).isEmpty());
+    QVERIFY(kickSource->avatarUrl(2, openGraph).isEmpty());
 
     const IPlatformAdapter* youtube = registry.adapterForId(QStringLiteral("youtube"));
     QVERIFY(youtube != nullptr);
-    QCOMPARE(youtube->avatarLookupUrl(QStringLiteral("https://www.youtube.com/@SomeHandle"),
-                                      QStringLiteral("handle:somehandle"))
-                 .toString(),
-             QStringLiteral("https://www.youtube.com/@SomeHandle"));
-    QVERIFY(!youtube->avatarLookupUrl(QStringLiteral("https://www.youtube.com/watch?v=abcdefghijk"),
-                                      QStringLiteral("video:abcdefghijk"))
-                 .isValid());
+    const IAvatarSource* youtubeSource = youtube->avatarSource();
+    QVERIFY(youtubeSource != nullptr);
+    const QList<QUrl> youtubeLookups =
+        youtubeSource->lookupUrls(QStringLiteral("https://www.youtube.com/@SomeHandle"),
+                                  QStringLiteral("handle:somehandle"));
+    QCOMPARE(youtubeLookups.size(), 1);
+    QCOMPARE(youtubeLookups.first().toString(), QStringLiteral("https://www.youtube.com/@SomeHandle"));
+    QVERIFY(youtubeSource
+                ->lookupUrls(QStringLiteral("https://www.youtube.com/watch?v=abcdefghijk"),
+                             QStringLiteral("video:abcdefghijk"))
+                .isEmpty());
 
     // The content attribute may appear before the property attribute.
-    QCOMPARE(youtube->avatarUrlFromResponse(
-                 "<meta content=\"https://yt3.googleusercontent.com/a.png\" property=\"og:image\">"),
+    QCOMPARE(youtubeSource->avatarUrl(
+                 0, "<meta content=\"https://yt3.googleusercontent.com/a.png\" property=\"og:image\">"),
              QStringLiteral("https://yt3.googleusercontent.com/a.png"));
 }
 

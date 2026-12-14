@@ -1,5 +1,6 @@
 #include "platforms/kick/kick_adapter.h"
 
+#include "core/platform/avatar_source.h"
 #include "core/platform/url_utils.h"
 
 #include <QJsonDocument>
@@ -7,6 +8,50 @@
 #include <QSet>
 
 namespace {
+
+class KickAvatarSource final : public IAvatarSource
+{
+public:
+    QList<QUrl> lookupUrls(const QString& canonicalUrl, const QString& platformChannelId) const override
+    {
+        // The public channel API is tiny and stable, so it is tried first. The
+        // channel page is the fallback: its Open Graph image carries the same
+        // avatar even when the API schema changes or the API is blocked.
+        return {
+            QUrl(QStringLiteral("https://kick.com/api/v2/channels/") + platformChannelId),
+            QUrl(canonicalUrl),
+        };
+    }
+
+    QString avatarUrl(int lookupIndex, const QByteArray& response) const override
+    {
+        if (lookupIndex == 0) {
+            return profilePicFromChannelJson(response);
+        }
+        if (lookupIndex == 1) {
+            return m_page.avatarUrl(0, response);
+        }
+        return QString();
+    }
+
+private:
+    static QString profilePicFromChannelJson(const QByteArray& response)
+    {
+        const QJsonDocument document = QJsonDocument::fromJson(response);
+        if (!document.isObject()) {
+            return QString();
+        }
+        return document.object()
+            .value(QStringLiteral("user"))
+            .toObject()
+            .value(QStringLiteral("profile_pic"))
+            .toString();
+    }
+
+    OpenGraphAvatarSource m_page;
+};
+
+const KickAvatarSource kKickAvatarSource;
 
 const QSet<QString>& reservedNames()
 {
@@ -70,20 +115,7 @@ std::optional<ChannelUrl> KickAdapter::parse(const QString& input) const
     return result;
 }
 
-QUrl KickAdapter::avatarLookupUrl(const QString&, const QString& platformChannelId) const
+const IAvatarSource* KickAdapter::avatarSource() const
 {
-    return QUrl(QStringLiteral("https://kick.com/api/v2/channels/") + platformChannelId);
-}
-
-QString KickAdapter::avatarUrlFromResponse(const QByteArray& response) const
-{
-    const QJsonDocument document = QJsonDocument::fromJson(response);
-    if (!document.isObject()) {
-        return QString();
-    }
-    return document.object()
-        .value(QStringLiteral("user"))
-        .toObject()
-        .value(QStringLiteral("profile_pic"))
-        .toString();
+    return &kKickAvatarSource;
 }

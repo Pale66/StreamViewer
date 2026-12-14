@@ -1,5 +1,6 @@
 #include "services/preview_service.h"
 
+#include "core/platform/avatar_source.h"
 #include "core/platform/platform_registry.h"
 #include "services/process_runner.h"
 
@@ -371,11 +372,12 @@ void PreviewService::startAvatarForEntry(Entry& entry)
     }
 
     const IPlatformAdapter* adapter = m_registry.adapterForId(entry.channel.platformId);
-    const QUrl lookup = adapter
-        ? adapter->avatarLookupUrl(entry.channel.canonicalUrl, entry.channel.platformChannelId)
-        : QUrl();
+    const IAvatarSource* source = adapter ? adapter->avatarSource() : nullptr;
+    const QList<QUrl> lookups = source
+        ? source->lookupUrls(entry.channel.canonicalUrl, entry.channel.platformChannelId)
+        : QList<QUrl>();
 
-    if (!lookup.isValid()) {
+    if (lookups.isEmpty() || !lookups.first().isValid()) {
         // Retrying cannot help when the platform has no public lookup.
         entry.stage = Stage::Idle;
         entry.avatarUnsupported = true;
@@ -386,7 +388,7 @@ void PreviewService::startAvatarForEntry(Entry& entry)
         return;
     }
 
-    entry.imageUrl = lookup.toString();
+    entry.imageUrl = lookups.first().toString();
     entry.stage = Stage::ResolvingAvatar;
     startAvatarLookup(entry);
 }
@@ -419,8 +421,9 @@ void PreviewService::startAvatarLookup(Entry& entry)
         if (reply->error() == QNetworkReply::NoError) {
             const QByteArray data = reply->readAll();
             const IPlatformAdapter* adapter = m_registry.adapterForId(found->channel.platformId);
-            if (data.size() <= 4 * 1024 * 1024 && adapter) {
-                avatarUrl = adapter->avatarUrlFromResponse(data);
+            const IAvatarSource* source = adapter ? adapter->avatarSource() : nullptr;
+            if (data.size() <= 4 * 1024 * 1024 && source) {
+                avatarUrl = source->avatarUrl(0, data);
             }
         }
         reply->deleteLater();

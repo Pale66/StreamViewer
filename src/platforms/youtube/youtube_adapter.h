@@ -10,8 +10,7 @@ public:
     bool matches(const QUrl& url) const override;
     std::optional<ChannelUrl> parse(const QString& input) const override;
     QString thumbnailUrl(const QString& platformChannelId) const override;
-    QUrl avatarLookupUrl(const QString& canonicalUrl, const QString& platformChannelId) const override;
-    QString avatarUrlFromResponse(const QByteArray& response) const override;
+    const IAvatarSource* avatarSource() const override;
     bool prefersPagePlayback() const override;
 
 private:

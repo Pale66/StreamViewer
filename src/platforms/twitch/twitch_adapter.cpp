@@ -1,6 +1,6 @@
 #include "platforms/twitch/twitch_adapter.h"
 
-#include "core/platform/metadata_utils.h"
+#include "core/platform/avatar_source.h"
 #include "core/platform/url_utils.h"
 
 #include <QSet>
@@ -80,13 +80,9 @@ QString TwitchAdapter::thumbnailUrl(const QString& platformChannelId) const
         .arg(platformChannelId.toLower());
 }
 
-QUrl TwitchAdapter::avatarLookupUrl(const QString& canonicalUrl, const QString&) const
-{
-    return QUrl(canonicalUrl);
-}
-
-QString TwitchAdapter::avatarUrlFromResponse(const QByteArray& response) const
+const IAvatarSource* TwitchAdapter::avatarSource() const
 {
     // The channel page exposes the profile image as its Open Graph image.
-    return platform_metadata::openGraphImage(response);
+    static const OpenGraphAvatarSource source;
+    return &source;
 }
