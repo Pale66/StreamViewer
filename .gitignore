@@ -38,6 +38,8 @@ ui_*.h
 /third_party/*
 !/third_party/versions.json
 !/third_party/README.md
+!/third_party/licenses/
+!/third_party/licenses/**
 
 # Local runtime state
 /config.ini
