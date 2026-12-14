@@ -144,5 +144,12 @@ if (-not (Test-Path $noticesSource)) {
 Write-Step 'bundling third-party license texts and notices'
 Copy-Item $licenseSource (Join-Path $dist 'licenses') -Recurse
 Copy-Item $noticesSource $dist
+$qtSbom = Join-Path $ThirdParty 'qt\current\sbom'
+if (Test-Path $qtSbom) {
+    Write-Step 'bundling Qt SBOM'
+    Copy-Item $qtSbom (Join-Path $dist 'licenses\qt-sbom') -Recurse
+} else {
+    Write-Warning 'Qt SBOM directory was not found; inspect the installed Qt kit and add its SBOM before distributing the package.'
+}
 
 Write-Step "package ready: $dist"
