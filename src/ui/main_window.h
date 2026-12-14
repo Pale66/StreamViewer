@@ -3,6 +3,7 @@
 #include <QMainWindow>
 
 class ChannelCatalog;
+class AvatarService;
 class ChannelBrowserPage;
 class Config;
 class MultiViewPage;
@@ -21,8 +22,8 @@ class MainWindow final : public QMainWindow
 
 public:
     MainWindow(const Config& config, const PlatformRegistry& registry, ChannelCatalog& catalog,
-               PlayerManager& playerManager, StatusService& statusService, PreviewService& previewService,
-               QWidget* parent = nullptr);
+               PlayerManager& playerManager, StatusService& statusService, AvatarService& avatarService,
+               PreviewService& previewService, QWidget* parent = nullptr);
 
     // Destroys the render surfaces before player backends are released.
     void prepareShutdown();
@@ -48,6 +49,7 @@ private:
     ChannelCatalog& m_catalog;
     PlayerManager& m_playerManager;
     StatusService& m_statusService;
+    AvatarService& m_avatarService;
     PreviewService& m_previewService;
 
     QStackedWidget* m_stack = nullptr;

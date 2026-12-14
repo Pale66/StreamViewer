@@ -38,6 +38,7 @@ void ConfigTest::createsFileWithDefaults()
     QCOMPARE(config.status.intervalSeconds, 60);
     QCOMPARE(config.playback.defaultQuality, QStringLiteral("best"));
     QCOMPARE(config.playback.staleUrlMinutes, 10);
+    QCOMPARE(config.avatars.refreshHours, 24);
     QCOMPARE(config.logging.level, QStringLiteral("info"));
     QVERIFY(config.media.ytdlpPath.isEmpty());
     QVERIFY(config.media.ffmpegPath.isEmpty());
@@ -62,6 +63,7 @@ void ConfigTest::readsConfiguredValues()
         settings.setValue(QStringLiteral("playback/default_quality"), QStringLiteral("1080p60"));
         settings.setValue(QStringLiteral("playback/stale_url_minutes"), 20);
         settings.setValue(QStringLiteral("network/cookies_file"), QStringLiteral("C:/cookies.txt"));
+        settings.setValue(QStringLiteral("avatars/refresh_hours"), 6);
         settings.setValue(QStringLiteral("logging/level"), QStringLiteral("WARN"));
         settings.sync();
     }
@@ -77,6 +79,7 @@ void ConfigTest::readsConfiguredValues()
     QCOMPARE(config.playback.defaultQuality, QStringLiteral("1080p60"));
     QCOMPARE(config.playback.staleUrlMinutes, 20);
     QCOMPARE(config.network.cookiesFile, QStringLiteral("C:/cookies.txt"));
+    QCOMPARE(config.avatars.refreshHours, 6);
     QCOMPARE(config.logging.level, QStringLiteral("warn"));
 }
 
@@ -95,6 +98,7 @@ void ConfigTest::clampsOutOfRangeValues()
         settings.setValue(QStringLiteral("status/interval_seconds"), 1);
         settings.setValue(QStringLiteral("playback/default_quality"), QString());
         settings.setValue(QStringLiteral("playback/stale_url_minutes"), 0);
+        settings.setValue(QStringLiteral("avatars/refresh_hours"), 0);
         settings.setValue(QStringLiteral("logging/level"), QString());
         settings.sync();
     }
@@ -107,6 +111,7 @@ void ConfigTest::clampsOutOfRangeValues()
     QCOMPARE(config.status.intervalSeconds, 10);
     QCOMPARE(config.playback.defaultQuality, QStringLiteral("best"));
     QCOMPARE(config.playback.staleUrlMinutes, 1);
+    QCOMPARE(config.avatars.refreshHours, 1);
     QCOMPARE(config.logging.level, QStringLiteral("info"));
 }
 

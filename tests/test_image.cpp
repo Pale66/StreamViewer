@@ -1,16 +1,9 @@
-#include <QByteArray>
+#include "webp_fixture.h"
+
 #include <QImage>
 #include <QImageReader>
 #include <QSize>
 #include <QTest>
-
-namespace {
-
-// 8x8 solid-colour WebP fixture, generated with the bundled FFmpeg.
-constexpr char kWebpFixture[] =
-    "UklGRjoAAABXRUJQVlA4IC4AAADwAQCdASoIAAgAAgA0JaACdLoB+AAEyAAA/su3/9cB+cB+cB/Mt/+QXLC64jAA";
-
-} // namespace
 
 class ImageTest : public QObject
 {
@@ -31,8 +24,7 @@ void ImageTest::webpPluginIsDeployed()
 void ImageTest::decodesWebpAvatar()
 {
     QImage image;
-    QVERIFY2(image.loadFromData(QByteArray::fromBase64(QByteArray(kWebpFixture))),
-             "The WebP fixture could not be decoded.");
+    QVERIFY2(image.loadFromData(webpFixture()), "The WebP fixture could not be decoded.");
     QCOMPARE(image.size(), QSize(8, 8));
 }
 

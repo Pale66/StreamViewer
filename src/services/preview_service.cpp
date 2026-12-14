@@ -1,6 +1,5 @@
 #include "services/preview_service.h"
 
-#include "core/platform/avatar_source.h"
 #include "core/platform/platform_registry.h"
 #include "services/process_runner.h"
 
@@ -17,11 +16,6 @@
 namespace {
 
 constexpr int kMaxActions = 1024;
-
-// Some platform pages only expose the profile image to a browser-like client.
-constexpr char kBrowserUserAgent[] =
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
-    "Chrome/131.0.0.0 Safari/537.36 StreamViewer/0.1";
 
 QString firstLine(const QByteArray& data)
 {
@@ -133,8 +127,8 @@ void PreviewService::setChannels(const QList<Channel>& channels)
             const bool wasOnline = entry.channel.online;
             entry.channel = channel;
             if (wasOnline != channel.online) {
-                // A stopped live preview or an in-flight avatar lookup does
-                // not carry over into the other state.
+                // A stopped live preview does not carry over into the other
+                // state.
                 cancelEntry(entry);
                 entry.nextDue = now;
                 if (channel.online) {
@@ -189,8 +183,6 @@ void PreviewService::setActive(bool active)
         if (entry.channel.online) {
             entry.nextDue = now.addMSecs(static_cast<qint64>(position) * m_intervalMs / divisor);
             ++position;
-        } else if (entry.avatar.isNull() && !entry.avatarUnsupported) {
-            entry.nextDue = now;
         }
     }
 
@@ -230,11 +222,7 @@ void PreviewService::tick()
         if (entry.stage != Stage::Idle) {
             continue;
         }
-        if (entry.channel.online) {
-            // Live previews refresh on the regular interval.
-        } else if (entry.avatar.isNull() && !entry.avatarUnsupported) {
-            // Offline channels only need the profile image once.
-        } else {
+        if (!entry.channel.online) {
             continue;
         }
         if (entry.nextDue > now) {
@@ -244,11 +232,7 @@ void PreviewService::tick()
             break;
         }
 
-        if (entry.channel.online) {
-            startForEntry(entry);
-        } else {
-            startAvatarForEntry(entry);
-        }
+        startForEntry(entry);
         ++running;
         ++actions;
     }
@@ -363,134 +347,6 @@ void PreviewService::startFrameCapture(Entry& entry)
               << QStringLiteral("pipe:1");
 
     entry.jobId = m_runner.run(m_ffmpegPath, arguments, 15000);
-}
-
-void PreviewService::startAvatarForEntry(Entry& entry)
-{
-    if (entry.channel.online) {
-        return;
-    }
-
-    const IPlatformAdapter* adapter = m_registry.adapterForId(entry.channel.platformId);
-    const IAvatarSource* source = adapter ? adapter->avatarSource() : nullptr;
-    const QList<QUrl> lookups = source
-        ? source->lookupUrls(entry.channel.canonicalUrl, entry.channel.platformChannelId)
-        : QList<QUrl>();
-
-    if (lookups.isEmpty() || !lookups.first().isValid()) {
-        // Retrying cannot help when the platform has no public lookup.
-        entry.stage = Stage::Idle;
-        entry.avatarUnsupported = true;
-        entry.nextDue = QDateTime::currentDateTimeUtc().addDays(1);
-        if (entry.avatar.isNull()) {
-            emit avatarUnavailable(entry.channel.id);
-        }
-        return;
-    }
-
-    entry.imageUrl = lookups.first().toString();
-    entry.stage = Stage::ResolvingAvatar;
-    startAvatarLookup(entry);
-}
-
-void PreviewService::startAvatarLookup(Entry& entry)
-{
-    QNetworkRequest request{entry.imageUrl};
-    request.setHeader(QNetworkRequest::UserAgentHeader, QString::fromLatin1(kBrowserUserAgent));
-    request.setTransferTimeout(15000);
-    request.setMaximumRedirectsAllowed(5);
-    request.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
-
-    QNetworkReply* reply = m_network.get(request);
-    entry.reply = reply;
-
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-        Entry* found = entryForReply(reply);
-        if (!found) {
-            reply->deleteLater();
-            return;
-        }
-        found->reply = nullptr;
-
-        if (found->stage != Stage::ResolvingAvatar) {
-            reply->deleteLater();
-            return;
-        }
-
-        QString avatarUrl;
-        if (reply->error() == QNetworkReply::NoError) {
-            const QByteArray data = reply->readAll();
-            const IPlatformAdapter* adapter = m_registry.adapterForId(found->channel.platformId);
-            const IAvatarSource* source = adapter ? adapter->avatarSource() : nullptr;
-            if (data.size() <= 4 * 1024 * 1024 && source) {
-                avatarUrl = source->avatarUrl(0, data);
-            }
-        }
-        reply->deleteLater();
-
-        const QUrl parsed(avatarUrl);
-        if (!parsed.isValid() || parsed.isEmpty()) {
-            failAvatar(*found);
-            return;
-        }
-
-        found->imageUrl = parsed.toString();
-        found->stage = Stage::CapturingAvatar;
-        startAvatarDownload(*found);
-    });
-}
-
-void PreviewService::startAvatarDownload(Entry& entry)
-{
-    QNetworkRequest request{QUrl(entry.imageUrl)};
-    request.setHeader(QNetworkRequest::UserAgentHeader, QString::fromLatin1(kBrowserUserAgent));
-    request.setTransferTimeout(10000);
-    request.setMaximumRedirectsAllowed(5);
-    request.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
-
-    QNetworkReply* reply = m_network.get(request);
-    entry.reply = reply;
-
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-        Entry* found = entryForReply(reply);
-        if (!found) {
-            reply->deleteLater();
-            return;
-        }
-        found->reply = nullptr;
-
-        if (found->stage != Stage::CapturingAvatar) {
-            reply->deleteLater();
-            return;
-        }
-
-        bool loaded = false;
-        if (reply->error() == QNetworkReply::NoError) {
-            const QByteArray data = reply->readAll();
-            QImage image;
-            if (data.size() <= 8 * 1024 * 1024 && image.loadFromData(data)) {
-                found->avatar = image;
-                found->stage = Stage::Idle;
-                found->nextDue = QDateTime::currentDateTimeUtc().addMSecs(m_intervalMs);
-                emit avatarReady(found->channel.id, image);
-                loaded = true;
-            }
-        }
-        reply->deleteLater();
-
-        if (!loaded) {
-            failAvatar(*found);
-        }
-    });
-}
-
-void PreviewService::failAvatar(Entry& entry)
-{
-    entry.stage = Stage::Idle;
-    entry.nextDue = QDateTime::currentDateTimeUtc().addSecs(15 * 60);
-    if (entry.avatar.isNull()) {
-        emit avatarUnavailable(entry.channel.id);
-    }
 }
 
 void PreviewService::cancelEntry(Entry& entry)

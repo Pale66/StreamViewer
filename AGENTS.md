@@ -32,14 +32,14 @@ documented in [README.md](README.md); keep them there instead of duplicating the
 - Sort deterministically: online first, then channel name case-insensitively, then platform, then channel ID.
 - Each tile shows a preview image, channel name, platform, and online/offline state.
 - Every preview is a strict 16:9 box in both the sidebar and the full page.
-- Online tiles show the live preview. Offline tiles show the platform profile avatar when it can be resolved without authentication, otherwise a generated placeholder; the placeholder is also used when no avatar is available for a platform.
+- Online tiles show the live preview. Offline tiles show the saved profile avatar when it is available, otherwise a generated placeholder; the placeholder is also used when no avatar is available for a platform. Avatars are fetched and cached for every saved channel independently of its online state and of which browser view is visible.
 - Refresh previews approximately every 5 seconds for online channels while either browser view is visible. Use the two-stage pipeline below.
 - Never create a full playback session for previews and never touch multi-view players for them. Failed previews keep the last good image and then a stable placeholder.
 - Clicking a tile opens the channel in the multi-view; opening an already-open channel focuses its existing pane.
 - The tile overlay action adds to the multi-view without leaving the browser and must not trigger the tile click.
 - Add channels by URL through the platform adapters. The supported URL forms are listed in README.
 - The context menu offers open, copy URL, and remove. Removal asks for confirmation and closes an open pane for that channel.
-- Persist the channel list only.
+- Persist the channel list and cached profile avatars.
 
 ### Multi-view
 
@@ -96,6 +96,20 @@ Limits and isolation:
 - Cancel pending jobs when the browser view is hidden, a channel is removed, and on application exit.
 - Never allocate a libmpv instance for a preview. Thumbnail loading uses the network stack only: no player, no audio, no seek.
 
+## Avatar pipeline
+
+Avatars are a separate service, not part of the preview pipeline. Each platform
+adapter returns an `IAvatarSource` that lists candidate lookup documents in
+priority order and extracts the image URL from each response. The shared service
+downloads, decodes, and stores the image, so adding a platform does not change
+the pipeline.
+
+- Look up every saved channel regardless of online state, immediately when it is added.
+- Load stored avatars synchronously at startup and render them before any network work; refresh stale images in the background after `avatars/refresh_hours`.
+- At most 2 avatar requests concurrently and at most one per channel; failed lookups back off (15 minutes, then 1, 6, and 24 hours).
+- Keep the last good stored image when a refresh fails. Cancel in-flight work when a channel is removed or the application exits.
+- Store avatars as PNG blobs in `channel_avatars`, keyed by channel id and deleted with the channel. Never allocate a player for an avatar.
+
 ## Resources and subprocesses
 
 - Avoid a persistent full-resolution player per saved channel; pane count is not capped, but the application must stay responsive and report errors instead of freezing when resources run out.
@@ -114,7 +128,7 @@ Model these concepts separately: `Channel` (local ID, platform, canonical URL, p
 - Never use a channel ID as a player-session ID. The model must allow more than one session per channel later, even though v1 does not expose duplicate playback.
 - SQLite database at `%LOCALAPPDATA%\StreamViewer\channels.db`.
 - Versioned schema with migrations; store the schema version in the database.
-- Only the channel list is persisted in v1.
+- Only the channel list and cached profile avatars are persisted.
 
 ## Configuration
 
@@ -140,7 +154,7 @@ Model these concepts separately: `Channel` (local ID, platform, canonical URL, p
 ## Testing
 
 - Framework: Qt Test. Tests are separate CMake targets and are not shipped in the package.
-- Cover URL recognition and channel identity parsing per platform, sorting (online first, then case-insensitive name, then platform/ID), duplicate detection, quality mapping, layout-tree operations (split, remove, collapse, ratios, rectangle computation), staleness policy, configuration, and database migrations.
+- Cover URL recognition and channel identity parsing per platform, avatar lookup sources and persistence, sorting (online first, then case-insensitive name, then platform/ID), duplicate detection, quality mapping, layout-tree operations (split, remove, collapse, ratios, rectangle computation), staleness policy, configuration, and database migrations.
 - Test `PlayerManager` against an `IPlayerBackend` fake. The real libmpv backend is exercised through integration, not unit tests.
 - No CI in v1; tests run locally from the build directory and must pass before a checkpoint commit.
 

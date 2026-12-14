@@ -4,6 +4,7 @@
 #include "core/channel/channel_catalog.h"
 #include "core/platform/platform_registry.h"
 #include "core/player/player_manager.h"
+#include "services/avatar_service.h"
 #include "services/preview_service.h"
 #include "services/status_service.h"
 #include "ui/channel_browser/channel_browser_page.h"
@@ -20,12 +21,13 @@
 
 MainWindow::MainWindow(const Config& config, const PlatformRegistry& registry, ChannelCatalog& catalog,
                        PlayerManager& playerManager, StatusService& statusService,
-                       PreviewService& previewService, QWidget* parent)
+                       AvatarService& avatarService, PreviewService& previewService, QWidget* parent)
     : QMainWindow(parent)
     , m_registry(registry)
     , m_catalog(catalog)
     , m_playerManager(playerManager)
     , m_statusService(statusService)
+    , m_avatarService(avatarService)
     , m_previewService(previewService)
 {
     m_statusIntervalSeconds = config.status.intervalSeconds;
@@ -129,12 +131,12 @@ void MainWindow::wireServices()
         m_browser->setPreviewUnavailable(channelId);
         m_sidebar->setPreviewUnavailable(channelId);
     });
-    connect(&m_previewService, &PreviewService::avatarReady, this,
+    connect(&m_avatarService, &AvatarService::avatarReady, this,
             [this](qint64 channelId, const QImage& image) {
                 m_browser->setAvatar(channelId, image);
                 m_sidebar->setAvatar(channelId, image);
             });
-    connect(&m_previewService, &PreviewService::avatarUnavailable, this, [this](qint64 channelId) {
+    connect(&m_avatarService, &AvatarService::avatarUnavailable, this, [this](qint64 channelId) {
         m_browser->setAvatarUnavailable(channelId);
         m_sidebar->setAvatarUnavailable(channelId);
     });
@@ -156,6 +158,7 @@ void MainWindow::refreshBrowser()
     const QList<Channel> sorted = m_catalog.sortedChannels();
     m_browser->setChannels(sorted);
     m_sidebar->setChannels(sorted);
+    m_avatarService.setChannels(m_catalog.channels());
     m_previewService.setChannels(m_catalog.channels());
 }
 

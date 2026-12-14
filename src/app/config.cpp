@@ -98,6 +98,7 @@ Config Config::load(const QString& path)
     }
     config.playback.staleUrlMinutes = clampedInt(settings, QStringLiteral("playback/stale_url_minutes"), 10, 1, 1440);
     config.network.cookiesFile = normalizedString(settings, QStringLiteral("network/cookies_file"));
+    config.avatars.refreshHours = clampedInt(settings, QStringLiteral("avatars/refresh_hours"), 24, 1, 720);
     config.logging.level = settings.value(QStringLiteral("logging/level"), QStringLiteral("info")).toString().trimmed().toLower();
     if (config.logging.level.isEmpty()) {
         config.logging.level = QStringLiteral("info");
@@ -178,6 +179,10 @@ QString Config::defaultFileContents()
         "[network]\n"
         "; Optional cookies file passed to extractors. Empty disables cookies.\n"
         "cookies_file=\n"
+        "\n"
+        "[avatars]\n"
+        "; Age after which a stored channel avatar is refreshed, in hours.\n"
+        "refresh_hours=24\n"
         "\n"
         "[logging]\n"
         "; error, warn, info, or debug.\n"

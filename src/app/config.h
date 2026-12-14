@@ -32,6 +32,9 @@ public:
     struct Network {
         QString cookiesFile;
     };
+    struct Avatars {
+        int refreshHours = 24;
+    };
     struct Logging {
         QString level = QStringLiteral("info");
     };
@@ -42,6 +45,7 @@ public:
     Media media;
     Playback playback;
     Network network;
+    Avatars avatars;
     Logging logging;
 
     QString filePath;

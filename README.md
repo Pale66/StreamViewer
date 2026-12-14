@@ -18,7 +18,7 @@ The application is implemented end to end and the unit tests pass locally. Remai
 - The **Channel Browser** button opens a resizable, one-column sidebar to the left of the Player. The icon-only button at the bottom of the sidebar opens the full-page browser, where the **Player** button returns to the Player page.
 - Sorting is deterministic: online channels first, then channel name (case-insensitive), then platform, then channel ID.
 - Each tile shows a 16:9 preview area, the channel name, the platform, and an online/offline indicator.
-- Online channels show the live preview. Offline channels show the platform profile avatar when it can be resolved, otherwise a generated placeholder image.
+- Online channels show the live preview. Offline channels show the platform profile avatar when it can be resolved, otherwise a generated placeholder image. Avatars are fetched for saved channels regardless of their online state, cached in the database, and refreshed in the background.
 - Channels are added by pasting a URL. Supported forms:
   - Twitch: `twitch.tv/<name>` and channel pages.
   - Kick: `kick.com/<name>` and channel pages.
@@ -183,7 +183,7 @@ cmake --build --preset dev-debug
 ctest --preset dev-debug
 ```
 
-Coverage includes URL recognition and channel identity parsing for all three platforms, sorting and duplicate detection, quality mapping from yt-dlp formats, split-tree operations and geometry, configuration loading, SQLite migrations and persistence, and the `PlayerManager` lifecycle against a fake backend.
+Coverage includes URL recognition and channel identity parsing for all three platforms, avatar lookup sources, sorting and duplicate detection, quality mapping from yt-dlp formats, split-tree operations and geometry, configuration loading, SQLite migrations and persistence (including stored avatars), and the `PlayerManager` lifecycle against a fake backend.
 
 ## Package
 
@@ -226,17 +226,18 @@ The application is configured through `config.ini` next to the executable. If th
 | `playback` | `default_quality` | `best` | Initial quality selection. |
 | `playback` | `stale_url_minutes` | `10` | Age after which a resolved URL must be re-extracted. |
 | `network` | `cookies_file` | *(empty)* | Optional cookies file passed to extractors. |
+| `avatars` | `refresh_hours` | `24` | Age after which a stored channel avatar is refreshed. |
 | `logging` | `level` | `info` | `error`, `warn`, `info`, or `debug`. |
 
 Logs are written to `%LOCALAPPDATA%\StreamViewer\logs` with rotation. Failed `yt-dlp` and FFmpeg invocations are logged with their command line, exit code, and a bounded amount of stderr.
 
-The channel list is stored in `%LOCALAPPDATA%\StreamViewer\channels.db`. The database schema is versioned and migrated on startup.
+The channel list and cached profile avatars are stored in `%LOCALAPPDATA%\StreamViewer\channels.db`. The database schema is versioned and migrated on startup. Stored avatars are rendered immediately at startup and refreshed in the background after their cache lifetime expires; a failed refresh keeps the last good image.
 
 ## Limitations
 
 - The pinned libmpv build imports `vulkan-1.dll` at load time and renders through OpenGL. A machine without a Vulkan loader, or without an OpenGL-capable display driver, cannot start playback; the portable package does not ship a software OpenGL fallback.
 - YouTube channels are extracted through their `/live` URL, so a channel that is not currently broadcasting reports as offline instead of opening an older upload.
-- Kick does not expose an unauthenticated live thumbnail URL, so online Kick previews use the FFmpeg single-frame fallback. Offline avatars are resolved from the public Kick channel API.
+- Kick does not expose an unauthenticated live thumbnail URL, so online Kick previews use the FFmpeg single-frame fallback. Avatars are resolved from the public Kick channel API, falling back to the channel page's Open Graph image; WebP profile images require the bundled Qt image formats plugin.
 - Online status and stream extraction depend on `yt-dlp` and on platform behavior that changes without notice; failures are handled as recoverable states.
 - Some streams are unavailable due to geo restrictions, age gates, or subscriber-only access. Optional cookies can be supplied through `config.ini`; there is no authentication UI and no OAuth.
 - Windows 10 support is tied to the Qt 6.12 line.

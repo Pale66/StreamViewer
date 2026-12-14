@@ -18,6 +18,8 @@ Application::Application(Config config, QObject* parent)
     , m_playerManager(m_backendFactory, m_extractor, m_config)
     , m_statusService(m_processRunner, m_config.ytdlpPath(), m_config.network.cookiesFile)
     , m_network()
+    , m_avatarStore(m_database)
+    , m_avatarService(m_avatarStore, m_registry, m_network, m_config.avatars.refreshHours)
     , m_previewService(m_processRunner, m_registry, m_network, m_config.ytdlpPath(), m_config.ffmpegPath(),
                        m_config.network.cookiesFile)
 {
@@ -49,12 +51,16 @@ bool Application::initialize(QString* error)
         return fail(QStringLiteral("Could not load the saved channels:\n%1").arg(databaseError));
     }
 
+    // Stored avatars are served from memory so the first paint already shows
+    // them; the network refresh starts in the background afterwards.
+    m_avatarService.load();
+
     m_previewService.setIntervalMs(m_config.preview.intervalMs);
     m_previewService.setConcurrency(m_config.preview.concurrency);
     m_previewService.setResolveTtlMinutes(m_config.preview.resolveTtlMinutes);
 
     m_window = std::make_unique<MainWindow>(m_config, m_registry, m_catalog, m_playerManager, m_statusService,
-                                            m_previewService);
+                                            m_avatarService, m_previewService);
 
     m_statusService.setChannels(m_catalog.channels(), m_config.status.intervalSeconds);
     m_statusService.start();

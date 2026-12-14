@@ -16,6 +16,7 @@ set(STREAMVIEWER_TESTS
     test_config
     test_database
     test_image
+    test_avatar
     test_player_manager
 )
 
