@@ -18,7 +18,7 @@ documented in [README.md](README.md); keep them there instead of duplicating the
 - Keep the UI, platform-specific logic, stream extraction, and playback lifecycle separate.
 - Platform URL parsing and playback behavior belong to the adapters under `core/platform` and `platforms/*`. UI code must not contain platform-specific URL parsing or playback logic.
 - `PlayerManager` owns player sessions and their backends. Pages and pane widgets must never own playback lifetime.
-- Modules: `app`, `core/{channel,layout,platform,player}`, `platforms/{twitch,kick,youtube}`, `players/mpv`, `ui/{channel_browser,multiview}`, `database`, `services`.
+- Modules: `app`, `core/{channel,layout,platform,player}`, `platforms/{twitch,kick,youtube}`, `players/mpv`, `ui/{channel_browser,multiview,settings}`, `database`, `services`.
 - The split tree is the single source of truth for layout. All panes are children of one stable container and are never reparented after creation; layout changes only update geometry.
 - Resolve third-party paths from the CMake presets and `third_party/`, never from hard-coded toolchain paths.
 - Do not introduce a browser engine or authentication system unless a concrete requirement makes it necessary.
@@ -27,7 +27,7 @@ documented in [README.md](README.md); keep them there instead of duplicating the
 
 ### Channel browser
 
-- The multi-view page has no top navigation bar. A semi-transparent toggle button in the top-left corner of the Player page opens and closes a resizable, one-column sidebar to the left of the Player. The button slides out to the left after two seconds and slides back in when the pointer enters a hot zone around the top-left corner that is larger than the button. While the sidebar is open, the button stays attached to its right side. The sidebar itself slides open and closed. The full-page browser remains available from an icon-only expand button at the bottom of the sidebar, and the **Player** navigation button is shown in the top bar only in the full-page browser.
+- The multi-view page has no top navigation bar. A semi-transparent toggle button in the top-left corner of the Player page opens and closes a resizable, one-column sidebar to the left of the Player. The button slides out to the left after two seconds and slides back in when the pointer enters a hot zone around the top-left corner that is larger than the button. While the sidebar is open, the button stays attached to its right side. The sidebar itself slides open and closed. The full-page browser remains available from an icon-only expand button at the bottom of the sidebar, and the **Player** and **Settings** navigation buttons are shown in the top bar only in the full-page browser. The Settings button opens a simple settings page.
 - Show all saved channels in a grid in the full page, two columns by default; keep the column count configurable. The sidebar always uses one column.
 - Sort deterministically: online first, then channel name case-insensitively, then platform, then channel ID.
 - Each tile shows a preview image, channel name, platform, and online/offline state. In a narrow sidebar, below a width threshold, tiles switch to compact avatar-only tiles instead of previews, with a green ring around the avatar for online channels; a wider sidebar and the full page use the preview tiles.
@@ -128,14 +128,15 @@ Model these concepts separately: `Channel` (local ID, platform, canonical URL, p
 - Never use a channel ID as a player-session ID. The model must allow more than one session per channel later, even though v1 does not expose duplicate playback.
 - SQLite database at `%LOCALAPPDATA%\StreamViewer\channels.db`.
 - Versioned schema with migrations; store the schema version in the database.
-- Only the channel list and cached profile avatars are persisted in SQLite. The last sidebar width is persisted as `ui/sidebar_width` in `config.ini` and restored on launch.
+- The channel list, cached profile avatars, and application settings are persisted in SQLite. The last sidebar width is persisted as `ui/sidebar_width` in the settings table and restored on launch.
 
 ## Configuration
 
-- `config.ini` next to the executable; if that location is not writable, `%LOCALAPPDATA%\StreamViewer\config.ini`.
-- Created with documented defaults on first start. Missing keys fall back to defaults; unknown keys are preserved.
-- No settings UI in v1; editing the file requires a restart.
-- The key/default table lives in README. When adding or changing a key, update `config.cpp`, the generated defaults, and README together.
+- Application settings live in the SQLite `settings` table as `section/key` rows mirroring the former `config.ini` layout. Missing keys fall back to defaults; unknown keys are preserved.
+- A legacy `config.ini` next to the executable (or in `%LOCALAPPDATA%\StreamViewer`) is imported once into an empty settings table on upgrade. The database is authoritative afterwards; the file is no longer written.
+- The full-page channel browser opens a simple settings page from its top bar. It mirrors the settings sections and keys with UI controls; saving writes the database and changes take effect on the next launch.
+- No external settings file is used at runtime.
+- The key/default table lives in README. When adding or changing a key, update `config.cpp`, the settings page, and README together.
 
 ## Packaging rules
 
@@ -147,14 +148,14 @@ Model these concepts separately: `Channel` (local ID, platform, canonical URL, p
 ## Logging and diagnostics
 
 - Log files go to `%LOCALAPPDATA%\StreamViewer\logs` with rotation and a small retention limit.
-- Log level comes from `config.ini`.
+- Log level comes from the stored `logging/level` setting.
 - Log every failed `yt-dlp` or FFmpeg invocation with its command line, exit code, and a bounded amount of stderr.
 - Surface pane errors in both the UI and the log with enough context to diagnose them.
 
 ## Testing
 
 - Framework: Qt Test. Tests are separate CMake targets and are not shipped in the package.
-- Cover URL recognition and channel identity parsing per platform, avatar lookup sources and persistence, sorting (online first, then case-insensitive name, then platform/ID), duplicate detection, quality mapping, layout-tree operations (split, remove, collapse, ratios, rectangle computation), staleness policy, configuration, and database migrations.
+- Cover URL recognition and channel identity parsing per platform, avatar lookup sources and persistence, sorting (online first, then case-insensitive name, then platform/ID), duplicate detection, quality mapping, layout-tree operations (split, remove, collapse, ratios, rectangle computation), staleness policy, settings persistence and legacy configuration migration, and database migrations.
 - Test `PlayerManager` against an `IPlayerBackend` fake. The real libmpv backend is exercised through integration, not unit tests.
 - No CI in v1; tests run locally from the build directory and must pass before a checkpoint commit.
 

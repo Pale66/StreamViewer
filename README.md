@@ -15,7 +15,7 @@ The application is implemented end to end and the unit tests pass locally. Remai
 ### Channel browser
 
 - Saved channels are shown in a tile grid in the full-page browser, two columns by default; the column count is configurable.
-- The Player page has no top bar. A semi-transparent toggle button in its top-left corner slides out to the left after two seconds and slides back in when the pointer enters the larger top-left hot zone. It opens and closes a resizable, one-column sidebar to the left of the Player, staying attached to the sidebar's right side while the sidebar slides open or closed. The icon-only button at the bottom of the sidebar opens the full-page browser, where the **Player** button in the top bar returns to the Player page.
+- The Player page has no top bar. A semi-transparent toggle button in its top-left corner slides out to the left after two seconds and slides back in when the pointer enters the larger top-left hot zone. It opens and closes a resizable, one-column sidebar to the left of the Player, staying attached to the sidebar's right side while the sidebar slides open or closed. The icon-only button at the bottom of the sidebar opens the full-page browser, where the **Player** and **Settings** buttons in the top bar return to the Player page or open the settings page.
 - The sidebar can be dragged down to a narrow icon strip. Below a width threshold it switches to compact circular avatar tiles instead of preview tiles; online avatars get a thin green ring, offline avatars a neutral ring. Widen the sidebar again to return to the 16:9 preview tiles. In compact mode the URL field collapses into a circular `+` button matching the avatar tiles that prompts for a channel URL, and the per-channel `+` overlay is hidden. The sidebar width is remembered across launches.
 - Sorting is deterministic: online channels first, then channel name (case-insensitive), then platform, then channel ID.
 - Each tile shows a 16:9 preview area, the channel name, the platform, and an online/offline indicator.
@@ -58,6 +58,13 @@ The application is implemented end to end and the unit tests pass locally. Remai
 - Switching to the channel browser does not stop, pause, mute, or recreate active streams; audio continues from the Player page.
 - When the Player page is hidden, rendering stops but decoding and audio keep running. Returning to the Player page resumes rendering. If the OpenGL context was lost, the render context is recreated without restarting playback.
 
+### Settings
+
+- The **Settings** button in the top bar of the full-page channel browser opens a simple settings page.
+- The page mirrors the settings sections and keys with UI controls grouped under `[ui]`, `[preview]`, `[status]`, `[media]`, `[playback]`, `[network]`, `[avatars]`, and `[logging]`.
+- Saving writes the settings to the SQLite `settings` table. Changes take effect on the next launch.
+- On upgrade from an earlier version, an existing `config.ini` is imported once into an empty settings table. The database is authoritative afterwards, and `config.ini` is no longer written.
+
 ## Using Stream Viewer
 
 To add a channel, paste its URL into the input above the channel list and press Enter or click **Add**. The channel is saved locally immediately. The toggle button in the top-left corner of the Player page opens or closes the one-column sidebar; the expand button at its bottom opens the full-page browser.
@@ -70,7 +77,7 @@ Use **Maximize** to focus on one stream inside the application window, or **Full
 
 Use **Pause** to hold a pane temporarily and resume it instantly, or **Stop** to end its playback while keeping the pane; **Play** after a stop reloads the stream at the live edge. Use **Restart** to stop the stream and resolve it again from scratch. Use **Disconnect** when you want to remove it from the workspace. Closing the last pane leaves a valid empty Player page.
 
-The application has no settings dialog. Edit `config.ini` and restart to change behavior.
+Open the full-page channel browser and click **Settings** to edit the application settings. Save the page and restart Stream Viewer to apply the changes.
 
 ## Runtime requirements
 
@@ -184,7 +191,7 @@ cmake --build --preset dev-debug
 ctest --preset dev-debug
 ```
 
-Coverage includes URL recognition and channel identity parsing for all three platforms, avatar lookup sources, sorting and duplicate detection, quality mapping from yt-dlp formats, split-tree operations and geometry, configuration loading, SQLite migrations and persistence (including stored avatars), and the `PlayerManager` lifecycle against a fake backend.
+Coverage includes URL recognition and channel identity parsing for all three platforms, avatar lookup sources, sorting and duplicate detection, quality mapping from yt-dlp formats, split-tree operations and geometry, settings persistence and legacy configuration migration, SQLite migrations and persistence (including stored avatars), and the `PlayerManager` lifecycle against a fake backend.
 
 ## Package
 
@@ -213,7 +220,7 @@ CI only covers building, unit tests, and packaging. Live playback and the behavi
 
 ## Configuration
 
-The application is configured through `config.ini` next to the executable. If that location is not writable, `%LOCALAPPDATA%\StreamViewer\config.ini` is used instead. The file is created with documented defaults on first start. Missing keys fall back to defaults, unknown keys are preserved, and changes require a restart. There is no settings dialog.
+Application settings are stored in the SQLite `settings` table in `%LOCALAPPDATA%\StreamViewer\channels.db` as `section/key` rows. The **Settings** page in the full-page channel browser mirrors the sections and keys below; saving writes the database, and changes take effect after restarting the application. Missing keys fall back to the defaults, and unknown keys are preserved. On upgrade from an earlier version, an existing `config.ini` next to the executable (or in `%LOCALAPPDATA%\StreamViewer`) is imported once into an empty settings table; it is not written afterwards.
 
 | Section | Key | Default | Meaning |
 | --- | --- | --- | --- |
@@ -233,7 +240,7 @@ The application is configured through `config.ini` next to the executable. If th
 
 Logs are written to `%LOCALAPPDATA%\StreamViewer\logs` with rotation. Failed `yt-dlp` and FFmpeg invocations are logged with their command line, exit code, and a bounded amount of stderr.
 
-The channel list and cached profile avatars are stored in `%LOCALAPPDATA%\StreamViewer\channels.db`. The database schema is versioned and migrated on startup. Stored avatars are rendered immediately at startup and refreshed in the background after their cache lifetime expires; a failed refresh keeps the last good image.
+The channel list, cached profile avatars, and settings are stored in `%LOCALAPPDATA%\StreamViewer\channels.db`. The database schema is versioned and migrated on startup. Stored avatars are rendered immediately at startup and refreshed in the background after their cache lifetime expires; a failed refresh keeps the last good image.
 
 ## Limitations
 
@@ -241,5 +248,5 @@ The channel list and cached profile avatars are stored in `%LOCALAPPDATA%\Stream
 - YouTube channels are extracted through their `/live` URL, so a channel that is not currently broadcasting reports as offline instead of opening an older upload.
 - Kick does not expose an unauthenticated live thumbnail URL, so online Kick previews use the FFmpeg single-frame fallback. Avatars are resolved from the public Kick channel API, falling back to the channel page's Open Graph image; WebP profile images require the bundled Qt image formats plugin.
 - Online status and stream extraction depend on `yt-dlp` and on platform behavior that changes without notice; failures are handled as recoverable states.
-- Some streams are unavailable due to geo restrictions, age gates, or subscriber-only access. Optional cookies can be supplied through `config.ini`; there is no authentication UI and no OAuth.
+- Some streams are unavailable due to geo restrictions, age gates, or subscriber-only access. Optional cookies can be supplied through the `network/cookies_file` setting; there is no authentication UI and no OAuth.
 - Windows 10 support is tied to the Qt 6.12 line.
