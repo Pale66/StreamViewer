@@ -156,6 +156,7 @@ void ChannelTile::setCompact(bool compact)
 
     setMinimumHeight(compact ? 0 : 140);
     m_infoWidget->setVisible(!compact);
+    m_addButton->setVisible(!compact);
     m_layout->setContentsMargins(0, 0, 0, compact ? 0 : 8);
     m_layout->setSpacing(compact ? 0 : 4);
     updateAddButtonStyle();
@@ -368,7 +369,7 @@ QImage ChannelTile::renderCompactAvatar(const QSize& size) const
     painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
 
     const qreal side = qMin(size.width(), size.height());
-    const qreal ringStroke = qMax(2.0, side * 0.08);
+    const qreal ringStroke = qMax(1.25, side * 0.04);
     const qreal outerInset = qMax(ringStroke / 2.0, side * 0.03);
     const QRectF ringRect((size.width() - side) / 2.0 + outerInset,
                           (size.height() - side) / 2.0 + outerInset,

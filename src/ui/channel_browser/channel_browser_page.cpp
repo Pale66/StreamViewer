@@ -114,9 +114,9 @@ ChannelBrowserPage::ChannelBrowserPage(const PlatformRegistry& registry, Channel
         m_compactAddButton->setCursor(Qt::PointingHandCursor);
         m_compactAddButton->setFixedSize(32, 32);
         m_compactAddButton->setStyleSheet(QStringLiteral(
-            "QToolButton { background: transparent; color: #e6e8ec; border: 1px solid #333842;"
-            " border-radius: 4px; font-size: 18px; font-weight: bold; }"
-            "QToolButton:hover { background: #2a2f38; border-color: #4b5160; }"
+            "QToolButton { background: transparent; color: #e6e8ec; border: 1px solid #4b5160;"
+            " border-radius: 16px; font-size: 18px; font-weight: bold; padding: 0; }"
+            "QToolButton:hover { background: #262a31; border-color: #3d7eff; }"
             "QToolButton:pressed { background: #3d7eff; border-color: #3d7eff; }"));
         m_compactAddButton->hide();
         m_rootLayout->addWidget(m_compactAddButton, 0, Qt::AlignHCenter);
@@ -351,6 +351,21 @@ void ChannelBrowserPage::updateTileSizes()
     const int minimumTileWidth = m_compact ? 32 : 120;
     const int width = qMax(minimumTileWidth,
                            (available - spacing * (m_columns - 1)) / m_columns);
+    if (m_compact && m_compactAddButton) {
+        const int buttonSize = qMax(24, width);
+        if (m_compactAddButton->width() != buttonSize) {
+            m_compactAddButton->setFixedSize(buttonSize, buttonSize);
+            const int radius = qRound(buttonSize / 2.0);
+            const int fontSize = qBound(14, qRound(buttonSize * 0.56), 32);
+            m_compactAddButton->setStyleSheet(QStringLiteral(
+                "QToolButton { background: transparent; color: #e6e8ec; border: 1px solid #4b5160;"
+                " border-radius: %1px; font-size: %2px; font-weight: bold; padding: 0; }"
+                "QToolButton:hover { background: #262a31; border-color: #3d7eff; }"
+                "QToolButton:pressed { background: #3d7eff; border-color: #3d7eff; }")
+                .arg(radius)
+                .arg(fontSize));
+        }
+    }
     for (ChannelTile* tile : std::as_const(m_tiles)) {
         if (tile) {
             tile->setCompact(m_compact);
@@ -363,9 +378,13 @@ void ChannelBrowserPage::applyCompactMode(bool compact)
 {
     m_compact = compact;
     if (m_rootLayout) {
-        const int margin = compact ? 4 : 8;
+        const int margin = compact ? 2 : 8;
         m_rootLayout->setContentsMargins(margin, margin, margin, margin);
         m_rootLayout->setSpacing(compact ? 4 : 6);
+    }
+    if (m_scrollArea) {
+        m_scrollArea->setVerticalScrollBarPolicy(compact ? Qt::ScrollBarAlwaysOff
+                                                         : Qt::ScrollBarAsNeeded);
     }
     if (m_grid) {
         m_grid->setHorizontalSpacing(compact ? 0 : 12);
