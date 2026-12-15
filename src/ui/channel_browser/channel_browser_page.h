@@ -12,10 +12,14 @@ class PlatformRegistry;
 class QGridLayout;
 class QLabel;
 class QLineEdit;
+class QResizeEvent;
 class QScrollArea;
 class QShowEvent;
+class QToolButton;
+class QVBoxLayout;
 
 // Channel browser used both as the full page and as a one-column sidebar.
+// A narrow sidebar switches its tiles from previews to compact avatars.
 class ChannelBrowserPage final : public QWidget
 {
     Q_OBJECT
@@ -46,12 +50,16 @@ signals:
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
     void showEvent(QShowEvent* event) override;
 
 private:
     void rebuildTiles();
     void updateTileSizes();
+    void applyCompactMode(bool compact);
+    bool addChannelUrl(const QString& text, QString* error);
     void submitUrl();
+    void promptForUrl();
     void showNotice(const QString& message, bool error);
     void showContextMenu(qint64 channelId, const QPoint& globalPosition);
 
@@ -59,7 +67,11 @@ private:
     ChannelCatalog& m_catalog;
     int m_columns = 2;
     Mode m_mode = Mode::FullPage;
+    bool m_compact = false;
 
+    QVBoxLayout* m_rootLayout = nullptr;
+    QWidget* m_addRow = nullptr;
+    QToolButton* m_compactAddButton = nullptr;
     QLineEdit* m_urlInput = nullptr;
     QLabel* m_notice = nullptr;
     QScrollArea* m_scrollArea = nullptr;

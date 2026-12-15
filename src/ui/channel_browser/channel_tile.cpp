@@ -64,9 +64,9 @@ ChannelTile::ChannelTile(QWidget* parent)
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     setFocusPolicy(Qt::StrongFocus);
 
-    auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 8);
-    layout->setSpacing(4);
+    m_layout = new QVBoxLayout(this);
+    m_layout->setContentsMargins(0, 0, 0, 8);
+    m_layout->setSpacing(4);
 
     m_previewLabel = new PreviewLabel(this);
     m_previewLabel->setObjectName(QStringLiteral("channelPreview"));
@@ -75,16 +75,17 @@ ChannelTile::ChannelTile(QWidget* parent)
     m_previewLabel->setText(QStringLiteral("Preview unavailable"));
     m_previewLabel->setStyleSheet(QStringLiteral("background: #202329; color: #7a7f8a;"));
     m_previewLabel->setAttribute(Qt::WA_TransparentForMouseEvents, true);
-    layout->addWidget(m_previewLabel);
+    m_layout->addWidget(m_previewLabel);
 
-    auto* infoLayout = new QVBoxLayout();
+    m_infoWidget = new QWidget(this);
+    auto* infoLayout = new QVBoxLayout(m_infoWidget);
     infoLayout->setContentsMargins(8, 0, 8, 0);
     infoLayout->setSpacing(2);
 
     auto* topRow = new QHBoxLayout();
     topRow->setSpacing(6);
 
-    m_nameLabel = new QLabel(this);
+    m_nameLabel = new QLabel(m_infoWidget);
     m_nameLabel->setObjectName(QStringLiteral("channelName"));
     QFont nameFont = m_nameLabel->font();
     nameFont.setBold(true);
@@ -92,31 +93,27 @@ ChannelTile::ChannelTile(QWidget* parent)
     m_nameLabel->setTextInteractionFlags(Qt::NoTextInteraction);
     m_nameLabel->setAttribute(Qt::WA_TransparentForMouseEvents, true);
 
-    m_statusLabel = new QLabel(this);
+    m_statusLabel = new QLabel(m_infoWidget);
     m_statusLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     m_statusLabel->setAttribute(Qt::WA_TransparentForMouseEvents, true);
 
     topRow->addWidget(m_nameLabel, 1);
     topRow->addWidget(m_statusLabel);
 
-    m_platformLabel = new QLabel(this);
+    m_platformLabel = new QLabel(m_infoWidget);
     m_platformLabel->setStyleSheet(QStringLiteral("color: #7a7f8a;"));
     m_platformLabel->setAttribute(Qt::WA_TransparentForMouseEvents, true);
 
     infoLayout->addLayout(topRow);
     infoLayout->addWidget(m_platformLabel);
-    layout->addLayout(infoLayout);
+    m_layout->addWidget(m_infoWidget);
 
     m_addButton = new QToolButton(this);
     m_addButton->setText(QStringLiteral("+"));
     m_addButton->setToolTip(QStringLiteral("Add to Player"));
     m_addButton->setAccessibleName(QStringLiteral("Add to Player"));
     m_addButton->setCursor(Qt::PointingHandCursor);
-    m_addButton->setFixedSize(28, 28);
-    m_addButton->setStyleSheet(QStringLiteral(
-        "QToolButton { background: rgba(20, 22, 26, 200); color: white; border-radius: 14px;"
-        " font-size: 18px; font-weight: bold; }"
-        "QToolButton:hover { background: #3d7eff; }"));
+    updateAddButtonStyle();
     m_addButton->raise();
 
     connect(m_addButton, &QToolButton::clicked, this, [this]() { emit addRequested(m_channelId); });
@@ -150,22 +147,66 @@ void ChannelTile::setChannel(const Channel& channel)
     refreshPreview();
 }
 
+void ChannelTile::setCompact(bool compact)
+{
+    if (m_compact == compact) {
+        return;
+    }
+    m_compact = compact;
+
+    setMinimumHeight(compact ? 0 : 140);
+    m_infoWidget->setVisible(!compact);
+    m_layout->setContentsMargins(0, 0, 0, compact ? 0 : 8);
+    m_layout->setSpacing(compact ? 0 : 4);
+    updateAddButtonStyle();
+
+    if (compact) {
+        setStyleSheet(QStringLiteral(
+            "QFrame#channelTile { background: transparent; border: 1px solid transparent;"
+            " border-radius: 6px; }"
+            "QFrame#channelTile:hover { background: #262a31; border-color: #333842; }"
+            "QFrame#channelTile:focus { border-color: #3d7eff; }"));
+    } else {
+        setStyleSheet(QStringLiteral(
+            "QFrame#channelTile { background: #262a31; border: 1px solid #333842; border-radius: 6px; }"
+            "QFrame#channelTile:hover { border-color: #4b5160; }"
+            "QFrame#channelTile:focus { border-color: #3d7eff; }"
+            "QLabel { color: #e6e8ec; }"
+            "QLabel#channelName { font-size: 14px; }"));
+    }
+
+    refreshPreview();
+}
+
+void ChannelTile::updateAddButtonStyle()
+{
+    if (m_compact) {
+        m_addButton->setFixedSize(20, 20);
+        m_addButton->setStyleSheet(QStringLiteral(
+            "QToolButton { background: rgba(20, 22, 26, 210); color: white; border-radius: 10px;"
+            " font-size: 14px; font-weight: bold; }"
+            "QToolButton:hover { background: #3d7eff; }"));
+    } else {
+        m_addButton->setFixedSize(28, 28);
+        m_addButton->setStyleSheet(QStringLiteral(
+            "QToolButton { background: rgba(20, 22, 26, 200); color: white; border-radius: 14px;"
+            " font-size: 18px; font-weight: bold; }"
+            "QToolButton:hover { background: #3d7eff; }"));
+    }
+}
+
 void ChannelTile::fitToWidth(int width)
 {
     width = qMax(1, width);
-    const int previewHeight = qMax(1, qRound(width / kPreviewAspectRatio));
+    const int previewHeight = m_compact ? width : qMax(1, qRound(width / kPreviewAspectRatio));
     m_previewLabel->setFixedSize(width, previewHeight);
 
     // The tile height follows from the fixed preview plus the info block, so
     // the surrounding grid reserves exactly the space a 16:9 preview needs.
-    if (QLayout* tileLayout = layout()) {
-        tileLayout->invalidate();
-        tileLayout->activate();
-        const int tileHeight = tileLayout->sizeHint().height();
-        setFixedSize(width, qMax(tileHeight, previewHeight));
-    } else {
-        setFixedWidth(width);
-    }
+    m_layout->invalidate();
+    m_layout->activate();
+    const int tileHeight = m_layout->sizeHint().height();
+    setFixedSize(width, qMax(tileHeight, previewHeight));
 
     refreshPreview();
 }
@@ -176,7 +217,7 @@ void ChannelTile::setPreview(const QImage& image)
         return;
     }
     m_preview = image;
-    if (m_online) {
+    if (!m_compact && m_online) {
         refreshPreview();
     }
 }
@@ -187,7 +228,7 @@ void ChannelTile::setAvatar(const QImage& image)
         return;
     }
     m_avatar = image;
-    if (!m_online) {
+    if (m_compact || !m_online) {
         refreshPreview();
     }
 }
@@ -195,7 +236,7 @@ void ChannelTile::setAvatar(const QImage& image)
 void ChannelTile::clearPreview()
 {
     m_preview = QImage();
-    if (m_online) {
+    if (!m_compact && m_online) {
         refreshPreview();
     }
 }
@@ -203,7 +244,7 @@ void ChannelTile::clearPreview()
 void ChannelTile::clearAvatar()
 {
     m_avatar = QImage();
-    if (!m_online) {
+    if (m_compact || !m_online) {
         refreshPreview();
     }
 }
@@ -255,9 +296,16 @@ void ChannelTile::resizeEvent(QResizeEvent* event)
 {
     QFrame::resizeEvent(event);
 
-    const int buttonMargin = 8;
-    m_addButton->move(width() - m_addButton->width() - buttonMargin,
-                      m_previewLabel->y() + buttonMargin);
+    if (m_compact) {
+        const int buttonMargin = 3;
+        m_addButton->move(width() - m_addButton->width() - buttonMargin,
+                          m_previewLabel->y() + m_previewLabel->height()
+                              - m_addButton->height() - buttonMargin);
+    } else {
+        const int buttonMargin = 8;
+        m_addButton->move(width() - m_addButton->width() - buttonMargin,
+                          m_previewLabel->y() + buttonMargin);
+    }
     m_addButton->raise();
 
     refreshPreview();
@@ -265,6 +313,11 @@ void ChannelTile::resizeEvent(QResizeEvent* event)
 
 void ChannelTile::refreshPreview()
 {
+    if (m_compact) {
+        refreshCompactAvatar();
+        return;
+    }
+
     const QSize target = m_previewLabel->size();
     if (target.isEmpty()) {
         return;
@@ -289,6 +342,79 @@ void ChannelTile::refreshPreview()
         m_previewLabel->setPixmap(QPixmap());
         m_previewLabel->setText(QStringLiteral("Preview unavailable"));
     }
+}
+
+void ChannelTile::refreshCompactAvatar()
+{
+    const QSize target = m_previewLabel->size();
+    if (target.isEmpty()) {
+        return;
+    }
+    m_previewLabel->setStyleSheet(QStringLiteral("background: transparent;"));
+    m_previewLabel->setText(QString());
+    m_previewLabel->setPixmap(QPixmap::fromImage(renderCompactAvatar(target)));
+}
+
+QImage ChannelTile::renderCompactAvatar(const QSize& size) const
+{
+    if (size.isEmpty()) {
+        return QImage();
+    }
+
+    QImage canvas(size, QImage::Format_ARGB32_Premultiplied);
+    canvas.fill(Qt::transparent);
+    QPainter painter(&canvas);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+
+    const qreal side = qMin(size.width(), size.height());
+    const qreal ringStroke = qMax(2.0, side * 0.08);
+    const qreal outerInset = qMax(ringStroke / 2.0, side * 0.03);
+    const QRectF ringRect((size.width() - side) / 2.0 + outerInset,
+                          (size.height() - side) / 2.0 + outerInset,
+                          side - outerInset * 2.0, side - outerInset * 2.0);
+
+    const QColor ringColor = m_online ? QColor(0x37, 0xd6, 0x7a) : QColor(0x4b, 0x51, 0x60);
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(QPen(ringColor, ringStroke));
+    painter.drawEllipse(ringRect);
+
+    const qreal gap = qMax(1.5, side * 0.035);
+    const qreal avatarInset = outerInset + ringStroke / 2.0 + gap;
+    const QRectF avatarRect((size.width() - side) / 2.0 + avatarInset,
+                            (size.height() - side) / 2.0 + avatarInset,
+                            side - avatarInset * 2.0, side - avatarInset * 2.0);
+    if (avatarRect.width() <= 0 || avatarRect.height() <= 0) {
+        return canvas;
+    }
+
+    QPainterPath clip;
+    clip.addEllipse(avatarRect);
+    painter.save();
+    painter.setClipPath(clip);
+    if (!m_avatar.isNull()) {
+        const QSize targetSize(qMax(1, qRound(avatarRect.width())),
+                               qMax(1, qRound(avatarRect.height())));
+        QImage scaled = m_avatar.scaled(targetSize, Qt::KeepAspectRatioByExpanding,
+                                        Qt::SmoothTransformation);
+        const QRect crop((scaled.width() - targetSize.width()) / 2,
+                         (scaled.height() - targetSize.height()) / 2,
+                         targetSize.width(), targetSize.height());
+        painter.drawImage(avatarRect, scaled.copy(crop));
+    } else {
+        painter.fillRect(avatarRect, QColor(0x36, 0x3b, 0x45));
+        QFont letterFont = font();
+        letterFont.setBold(true);
+        letterFont.setPixelSize(qMax(10, qRound(avatarRect.width() * 0.42)));
+        painter.setFont(letterFont);
+        painter.setPen(m_online ? QColor(0xe6, 0xe8, 0xec) : QColor(0x9a, 0xa2, 0xb1));
+        const QString initial = m_displayName.trimmed().isEmpty()
+            ? QStringLiteral("?")
+            : m_displayName.trimmed().left(1).toUpper();
+        painter.drawText(avatarRect, Qt::AlignCenter, initial);
+    }
+    painter.restore();
+    return canvas;
 }
 
 void ChannelTile::applyLivePreview()

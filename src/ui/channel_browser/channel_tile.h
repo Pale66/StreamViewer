@@ -8,13 +8,15 @@
 
 class QLabel;
 class QToolButton;
+class QVBoxLayout;
 
 // One channel tile in the browser. Clicking the tile opens the channel in the
 // Player page; the overlay button adds it without triggering the tile click.
 //
-// The preview area always occupies a 16:9 box. Online channels show the live
-// frame; offline channels show the platform avatar when one could be resolved,
-// otherwise a generated placeholder.
+// In preview mode the preview area always occupies a 16:9 box. Online channels
+// show the live frame; offline channels show the platform avatar when one could
+// be resolved, otherwise a generated placeholder. In compact mode the tile is a
+// square avatar-only button, with a green ring for online channels.
 class ChannelTile final : public QFrame
 {
     Q_OBJECT
@@ -23,7 +25,10 @@ public:
     explicit ChannelTile(QWidget* parent = nullptr);
 
     void setChannel(const Channel& channel);
-    // Sizes the tile so the preview keeps a strict 16:9 box at this width.
+    // Switches between the 16:9 preview tile and the compact avatar-only tile.
+    void setCompact(bool compact);
+    bool isCompact() const { return m_compact; }
+    // Sizes the tile for the given width in the current mode.
     void fitToWidth(int width);
     void setPreview(const QImage& image);
     void setAvatar(const QImage& image);
@@ -45,15 +50,21 @@ protected:
 
 private:
     void refreshPreview();
+    void refreshCompactAvatar();
     void applyLivePreview();
+    void updateAddButtonStyle();
     QImage renderAvatarCard(const QImage& avatar, const QSize& size) const;
     QImage renderOfflinePlaceholder(const QSize& size) const;
+    QImage renderCompactAvatar(const QSize& size) const;
 
     qint64 m_channelId = 0;
     bool m_online = false;
+    bool m_compact = false;
     QString m_displayName;
     QImage m_preview;
     QImage m_avatar;
+    QVBoxLayout* m_layout = nullptr;
+    QWidget* m_infoWidget = nullptr;
     QLabel* m_previewLabel = nullptr;
     QLabel* m_nameLabel = nullptr;
     QLabel* m_platformLabel = nullptr;

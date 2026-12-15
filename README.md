@@ -16,9 +16,10 @@ The application is implemented end to end and the unit tests pass locally. Remai
 
 - Saved channels are shown in a tile grid in the full-page browser, two columns by default; the column count is configurable.
 - The Player page has no top bar. A semi-transparent toggle button in its top-left corner slides out to the left after two seconds and slides back in when the pointer enters the larger top-left hot zone. It opens and closes a resizable, one-column sidebar to the left of the Player, staying attached to the sidebar's right side while the sidebar slides open or closed. The icon-only button at the bottom of the sidebar opens the full-page browser, where the **Player** button in the top bar returns to the Player page.
+- The sidebar can be dragged very narrow. Below a width threshold it switches to compact avatar-only tiles instead of preview tiles; online avatars get a green ring, offline avatars a neutral ring. Widen the sidebar again to return to the 16:9 preview tiles. In compact mode the URL field collapses into a `+` button that prompts for a channel URL.
 - Sorting is deterministic: online channels first, then channel name (case-insensitive), then platform, then channel ID.
 - Each tile shows a 16:9 preview area, the channel name, the platform, and an online/offline indicator.
-- Online channels show the live preview. Offline channels show the platform profile avatar when it can be resolved, otherwise a generated placeholder image. Avatars are fetched for saved channels regardless of their online state, cached in the database, and refreshed in the background.
+- Online channels show the live preview. Offline channels show the platform profile avatar when it can be resolved, otherwise a generated placeholder image. Avatars are fetched for saved channels regardless of their online state, cached in the database, and refreshed in the background. Compact sidebar tiles always render the avatar, or a generated placeholder when none is available.
 - Channels are added by pasting a URL. Supported forms:
   - Twitch: `twitch.tv/<name>` and channel pages.
   - Kick: `kick.com/<name>` and channel pages.
@@ -61,7 +62,7 @@ The application is implemented end to end and the unit tests pass locally. Remai
 
 To add a channel, paste its URL into the input above the channel list and press Enter or click **Add**. The channel is saved locally immediately. The toggle button in the top-left corner of the Player page opens or closes the one-column sidebar; the expand button at its bottom opens the full-page browser.
 
-To watch streams, click a channel tile, or use the `+` overlay button to add it while staying in the sidebar. Add more channels to build a tiled layout. Drag the handles between panes, or between the Player and the sidebar, to resize them.
+To watch streams, click a channel tile, or use the `+` overlay button to add it while staying in the sidebar. Add more channels to build a tiled layout. Drag the handles between panes, or between the Player and the sidebar, to resize them; dragging the sidebar narrow enough switches its tiles to avatars.
 
 Tiles are keyboard accessible: Enter or Space opens the focused tile, and the Menu key or Shift+F10 opens its context menu.
 

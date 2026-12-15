@@ -10,12 +10,15 @@
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QIcon>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPainter>
 #include <QPixmap>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QScrollArea>
 #include <QSet>
 #include <QShowEvent>
@@ -26,6 +29,9 @@
 #include <utility>
 
 namespace {
+
+// Sidebar widths below this threshold render avatar-only tiles.
+constexpr int kCompactSidebarWidth = 180;
 
 // Four corner brackets: "expand this panel to the full page".
 QIcon makeExpandIcon()
@@ -73,34 +79,59 @@ ChannelBrowserPage::ChannelBrowserPage(const PlatformRegistry& registry, Channel
         m_columns = 1;
     }
 
-    auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(sidebar ? 8 : 12, sidebar ? 8 : 12, sidebar ? 8 : 12,
-                               sidebar ? 8 : 12);
-    layout->setSpacing(sidebar ? 6 : 8);
+    m_rootLayout = new QVBoxLayout(this);
+    m_rootLayout->setSizeConstraint(QLayout::SetNoConstraint);
+    m_rootLayout->setContentsMargins(sidebar ? 8 : 12, sidebar ? 8 : 12, sidebar ? 8 : 12,
+                                     sidebar ? 8 : 12);
+    m_rootLayout->setSpacing(sidebar ? 6 : 8);
 
-    auto* addRow = new QHBoxLayout();
+    m_addRow = new QWidget(this);
+    auto* addRow = new QHBoxLayout(m_addRow);
+    addRow->setContentsMargins(0, 0, 0, 0);
     addRow->setSpacing(8);
 
-    m_urlInput = new QLineEdit(this);
+    m_urlInput = new QLineEdit(m_addRow);
+    m_urlInput->setMinimumWidth(0);
     m_urlInput->setPlaceholderText(
         sidebar ? QStringLiteral("Paste a channel URL")
                 : QStringLiteral("Paste a Twitch, Kick, or YouTube channel URL"));
     m_urlInput->setClearButtonEnabled(true);
 
-    auto* addButton = new QPushButton(sidebar ? QStringLiteral("Add") : QStringLiteral("Add channel"), this);
+    auto* addButton = new QPushButton(sidebar ? QStringLiteral("Add") : QStringLiteral("Add channel"),
+                                      m_addRow);
+    addButton->setMinimumWidth(0);
 
     addRow->addWidget(m_urlInput, 1);
     addRow->addWidget(addButton);
-    layout->addLayout(addRow);
+    m_rootLayout->addWidget(m_addRow);
+
+    if (sidebar) {
+        m_compactAddButton = new QToolButton(this);
+        m_compactAddButton->setObjectName(QStringLiteral("compactAddButton"));
+        m_compactAddButton->setText(QStringLiteral("+"));
+        m_compactAddButton->setToolTip(QStringLiteral("Add a channel URL"));
+        m_compactAddButton->setAccessibleName(QStringLiteral("Add a channel URL"));
+        m_compactAddButton->setCursor(Qt::PointingHandCursor);
+        m_compactAddButton->setFixedSize(32, 32);
+        m_compactAddButton->setStyleSheet(QStringLiteral(
+            "QToolButton { background: transparent; color: #e6e8ec; border: 1px solid #333842;"
+            " border-radius: 4px; font-size: 18px; font-weight: bold; }"
+            "QToolButton:hover { background: #2a2f38; border-color: #4b5160; }"
+            "QToolButton:pressed { background: #3d7eff; border-color: #3d7eff; }"));
+        m_compactAddButton->hide();
+        m_rootLayout->addWidget(m_compactAddButton, 0, Qt::AlignHCenter);
+        connect(m_compactAddButton, &QToolButton::clicked, this, &ChannelBrowserPage::promptForUrl);
+    }
 
     m_notice = new QLabel(this);
     m_notice->setWordWrap(true);
     m_notice->setVisible(false);
-    layout->addWidget(m_notice);
+    m_rootLayout->addWidget(m_notice);
 
     auto* scrollArea = new QScrollArea(this);
     scrollArea->setWidgetResizable(true);
     scrollArea->setFrameShape(QFrame::NoFrame);
+    scrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_scrollArea = scrollArea;
     scrollArea->viewport()->installEventFilter(this);
 
@@ -114,11 +145,12 @@ ChannelBrowserPage::ChannelBrowserPage(const PlatformRegistry& registry, Channel
     m_emptyLabel = new QLabel(
         QStringLiteral("No channels yet.\nPaste a channel URL above to add a stream."), m_scrollContent);
     m_emptyLabel->setAlignment(Qt::AlignCenter);
+    m_emptyLabel->setWordWrap(true);
     m_emptyLabel->setMinimumHeight(220);
     m_emptyLabel->setStyleSheet(QStringLiteral("color: #7a7f8a; font-size: 15px;"));
 
     scrollArea->setWidget(m_scrollContent);
-    layout->addWidget(scrollArea, 1);
+    m_rootLayout->addWidget(scrollArea, 1);
 
     if (sidebar) {
         auto* expandRow = new QHBoxLayout();
@@ -138,7 +170,7 @@ ChannelBrowserPage::ChannelBrowserPage(const PlatformRegistry& registry, Channel
             "QToolButton:pressed { background: #3d7eff; border-color: #3d7eff; }"));
 
         expandRow->addWidget(expandButton);
-        layout->addLayout(expandRow);
+        m_rootLayout->addLayout(expandRow);
 
         connect(expandButton, &QToolButton::clicked, this, &ChannelBrowserPage::expandRequested);
     }
@@ -155,6 +187,12 @@ bool ChannelBrowserPage::eventFilter(QObject* watched, QEvent* event)
         updateTileSizes();
     }
     return QWidget::eventFilter(watched, event);
+}
+
+void ChannelBrowserPage::resizeEvent(QResizeEvent* event)
+{
+    QWidget::resizeEvent(event);
+    updateTileSizes();
 }
 
 void ChannelBrowserPage::showEvent(QShowEvent* event)
@@ -268,6 +306,7 @@ void ChannelBrowserPage::rebuildTiles()
     int index = 0;
     for (const Channel& channel : m_channels) {
         auto* tile = new ChannelTile(m_scrollContent);
+        tile->setCompact(m_compact);
         tile->setChannel(channel);
         if (m_previews.contains(channel.id)) {
             tile->setPreview(m_previews.value(channel.id));
@@ -293,6 +332,12 @@ void ChannelBrowserPage::rebuildTiles()
 
 void ChannelBrowserPage::updateTileSizes()
 {
+    const bool compact = m_mode == Mode::Sidebar && width() < kCompactSidebarWidth;
+    if (compact != m_compact) {
+        applyCompactMode(compact);
+        m_rootLayout->activate();
+    }
+
     if (!m_scrollArea || !m_grid || m_tiles.isEmpty()) {
         return;
     }
@@ -303,45 +348,107 @@ void ChannelBrowserPage::updateTileSizes()
     }
 
     const int spacing = m_grid->horizontalSpacing();
-    const int width = qMax(120, (available - spacing * (m_columns - 1)) / m_columns);
+    const int minimumTileWidth = m_compact ? 32 : 120;
+    const int width = qMax(minimumTileWidth,
+                           (available - spacing * (m_columns - 1)) / m_columns);
     for (ChannelTile* tile : std::as_const(m_tiles)) {
         if (tile) {
+            tile->setCompact(m_compact);
             tile->fitToWidth(width);
         }
     }
 }
 
-void ChannelBrowserPage::submitUrl()
+void ChannelBrowserPage::applyCompactMode(bool compact)
 {
-    const QString text = m_urlInput->text().trimmed();
+    m_compact = compact;
+    if (m_rootLayout) {
+        const int margin = compact ? 4 : 8;
+        m_rootLayout->setContentsMargins(margin, margin, margin, margin);
+        m_rootLayout->setSpacing(compact ? 4 : 6);
+    }
+    if (m_grid) {
+        m_grid->setHorizontalSpacing(compact ? 0 : 12);
+        m_grid->setVerticalSpacing(compact ? 8 : 12);
+    }
+    if (m_addRow) {
+        m_addRow->setVisible(!compact);
+    }
+    if (m_compactAddButton) {
+        m_compactAddButton->setVisible(compact);
+    }
+    if (m_notice) {
+        m_notice->setVisible(!compact && !m_notice->text().isEmpty());
+    }
+    if (m_emptyLabel) {
+        m_emptyLabel->setText(compact
+                                  ? QStringLiteral("No channels yet.")
+                                  : QStringLiteral("No channels yet.\nPaste a channel URL above to add a stream."));
+    }
+}
+
+bool ChannelBrowserPage::addChannelUrl(const QString& text, QString* error)
+{
     if (text.isEmpty()) {
-        showNotice(QStringLiteral("Paste a channel URL first."), true);
-        return;
+        if (error) {
+            *error = QStringLiteral("Paste a channel URL first.");
+        }
+        return false;
     }
 
     const auto parsed = m_registry.parse(text);
     if (!parsed) {
-        showNotice(QStringLiteral("This URL does not identify a supported channel. "
-                                  "Twitch, Kick, and YouTube channel URLs are supported."),
-                   true);
+        if (error) {
+            *error = QStringLiteral("This URL does not identify a supported channel. "
+                                    "Twitch, Kick, and YouTube channel URLs are supported.");
+        }
+        return false;
+    }
+
+    QString addError;
+    if (!m_catalog.add(*parsed, &addError)) {
+        if (error) {
+            *error = addError;
+        }
+        return false;
+    }
+
+    showNotice(QStringLiteral("Added %1.").arg(parsed->displayName), false);
+    return true;
+}
+
+void ChannelBrowserPage::submitUrl()
+{
+    QString error;
+    if (!addChannelUrl(m_urlInput->text().trimmed(), &error)) {
+        showNotice(error, true);
+        return;
+    }
+    m_urlInput->clear();
+}
+
+void ChannelBrowserPage::promptForUrl()
+{
+    bool accepted = false;
+    const QString text = QInputDialog::getText(
+        this, QStringLiteral("Add channel"),
+        QStringLiteral("Paste a Twitch, Kick, or YouTube channel URL:"), QLineEdit::Normal,
+        QString(), &accepted);
+    if (!accepted) {
         return;
     }
 
     QString error;
-    if (!m_catalog.add(*parsed, &error)) {
-        showNotice(error, true);
-        return;
+    if (!addChannelUrl(text.trimmed(), &error)) {
+        QMessageBox::warning(this, QStringLiteral("Add channel"), error);
     }
-
-    m_urlInput->clear();
-    showNotice(QStringLiteral("Added %1.").arg(parsed->displayName), false);
 }
 
 void ChannelBrowserPage::showNotice(const QString& message, bool error)
 {
     m_notice->setText(message);
     m_notice->setStyleSheet(error ? QStringLiteral("color: #ff6b6b;") : QStringLiteral("color: #37d67a;"));
-    m_notice->setVisible(!message.isEmpty());
+    m_notice->setVisible(!m_compact && !message.isEmpty());
 }
 
 void ChannelBrowserPage::showContextMenu(qint64 channelId, const QPoint& globalPosition)

@@ -25,7 +25,7 @@
 
 namespace {
 
-constexpr int kSidebarMinWidth = 260;
+constexpr int kSidebarMinWidth = 72;
 constexpr int kSidebarDefaultWidth = 340;
 constexpr int kSidebarAnimationMs = 200;
 
