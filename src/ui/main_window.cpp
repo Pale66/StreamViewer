@@ -4,6 +4,7 @@
 #include "core/channel/channel_catalog.h"
 #include "core/platform/platform_registry.h"
 #include "core/player/player_manager.h"
+#include "database/settings_store.h"
 #include "services/avatar_service.h"
 #include "services/preview_service.h"
 #include "services/status_service.h"
@@ -31,18 +32,18 @@ constexpr int kSidebarAnimationMs = 200;
 
 } // namespace
 
-MainWindow::MainWindow(const Config& config, const PlatformRegistry& registry, ChannelCatalog& catalog,
-                       PlayerManager& playerManager, StatusService& statusService,
+MainWindow::MainWindow(const Config& config, SettingsStore& settingsStore, const PlatformRegistry& registry,
+                       ChannelCatalog& catalog, PlayerManager& playerManager, StatusService& statusService,
                        AvatarService& avatarService, PreviewService& previewService, QWidget* parent)
     : QMainWindow(parent)
     , m_registry(registry)
     , m_catalog(catalog)
+    , m_settingsStore(settingsStore)
     , m_playerManager(playerManager)
     , m_statusService(statusService)
     , m_avatarService(avatarService)
     , m_previewService(previewService)
 {
-    m_configFilePath = config.filePath;
     m_statusIntervalSeconds = config.status.intervalSeconds;
     buildUi(config);
     wireServices();
@@ -463,8 +464,8 @@ void MainWindow::prepareShutdown()
     if (m_multiView) {
         m_multiView->closeAll();
     }
-    if (!m_configFilePath.isEmpty()
-        && !Config::saveSidebarWidth(m_configFilePath, m_sidebarWidth)) {
-        qWarning("Could not save sidebar width to %s", qPrintable(m_configFilePath));
+    QString error;
+    if (!m_settingsStore.saveSidebarWidth(m_sidebarWidth, &error)) {
+        qWarning("Could not save sidebar width to the settings database: %s", qPrintable(error));
     }
 }

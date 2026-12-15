@@ -2,27 +2,31 @@
 
 #include <QCoreApplication>
 #include <QDir>
-#include <QFile>
 #include <QFileInfo>
-#include <QSaveFile>
 #include <QSettings>
 #include <QStandardPaths>
 
 namespace {
 
-int clampedInt(const QSettings& settings, const QString& key, int fallback, int minimum, int maximum)
+int clampedInt(const QHash<QString, QString>& values, const QString& key, int fallback,
+               int minimum, int maximum)
 {
+    const QString raw = values.value(key).trimmed();
+    if (raw.isEmpty()) {
+        return fallback;
+    }
+
     bool ok = false;
-    const int value = settings.value(key, fallback).toInt(&ok);
+    const int value = raw.toInt(&ok);
     if (!ok) {
         return fallback;
     }
     return qBound(minimum, value, maximum);
 }
 
-QString normalizedString(const QSettings& settings, const QString& key)
+QString normalizedString(const QHash<QString, QString>& values, const QString& key)
 {
-    return settings.value(key, QString()).toString().trimmed();
+    return values.value(key).trimmed();
 }
 
 } // namespace
@@ -46,80 +50,95 @@ QString Config::databasePath()
     return QDir(appDataDir()).filePath(QStringLiteral("channels.db"));
 }
 
-QString Config::defaultPath()
+QString Config::legacyPath()
 {
     const QString besideExe = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("config.ini"));
-    QFileInfo info(besideExe);
-
-    // The application folder is considered writable when an existing file is
-    // writable, or when a probe file can be created next to the executable.
-    if (info.exists()) {
-        if (info.isWritable()) {
-            return besideExe;
-        }
-    } else {
-        QFile probe(besideExe + QStringLiteral(".probe"));
-        if (probe.open(QIODevice::WriteOnly)) {
-            probe.close();
-            probe.remove();
-            return besideExe;
-        }
+    if (QFileInfo::exists(besideExe)) {
+        return besideExe;
     }
 
-    return QDir(appDataDir()).filePath(QStringLiteral("config.ini"));
+    const QString appDataIni = QDir(appDataDir()).filePath(QStringLiteral("config.ini"));
+    if (QFileInfo::exists(appDataIni)) {
+        return appDataIni;
+    }
+    return besideExe;
 }
 
-Config Config::load(const QString& path)
+Config Config::loadIni(const QString& path)
 {
-    Config config;
-    config.filePath = path;
-
-    const QFileInfo info(path);
-    if (!info.exists()) {
-        QDir().mkpath(info.absolutePath());
-        QString error;
-        if (!writeDefaultFile(path, &error)) {
-            qWarning("Could not create %s: %s", qPrintable(path), qPrintable(error));
-        }
+    if (path.isEmpty() || !QFileInfo::exists(path)) {
+        return Config{};
     }
 
     QSettings settings(path, QSettings::IniFormat);
+    QHash<QString, QString> values;
+    const QStringList keys = settings.allKeys();
+    for (const QString& key : keys) {
+        values.insert(key, settings.value(key).toString());
+    }
+    return fromValues(values);
+}
 
-    config.ui.columns = clampedInt(settings, QStringLiteral("ui/columns"), 2, 1, 10);
-    config.ui.sidebarWidth = clampedInt(settings, QStringLiteral("ui/sidebar_width"),
+Config Config::fromValues(const QHash<QString, QString>& values)
+{
+    Config config;
+    config.ui.columns = clampedInt(values, QStringLiteral("ui/columns"), 2, 1, 10);
+    config.ui.sidebarWidth = clampedInt(values, QStringLiteral("ui/sidebar_width"),
                                         kSidebarDefaultWidth, kSidebarMinWidth, kSidebarMaxWidth);
-    config.preview.intervalMs = clampedInt(settings, QStringLiteral("preview/interval_ms"), 5000, 500, 3600000);
-    config.preview.concurrency = clampedInt(settings, QStringLiteral("preview/concurrency"), 3, 1, 8);
-    config.preview.resolveTtlMinutes = clampedInt(settings, QStringLiteral("preview/resolve_ttl_minutes"), 3, 1, 60);
-    config.status.intervalSeconds = clampedInt(settings, QStringLiteral("status/interval_seconds"), 60, 10, 3600);
-    config.media.ytdlpPath = normalizedString(settings, QStringLiteral("media/ytdlp_path"));
-    config.media.ffmpegPath = normalizedString(settings, QStringLiteral("media/ffmpeg_path"));
-    config.playback.defaultQuality = settings.value(QStringLiteral("playback/default_quality"), QStringLiteral("best")).toString().trimmed();
+    config.preview.intervalMs = clampedInt(values, QStringLiteral("preview/interval_ms"), 5000, 500, 3600000);
+    config.preview.concurrency = clampedInt(values, QStringLiteral("preview/concurrency"), 3, 1, 8);
+    config.preview.resolveTtlMinutes = clampedInt(values, QStringLiteral("preview/resolve_ttl_minutes"), 3, 1, 60);
+    config.status.intervalSeconds = clampedInt(values, QStringLiteral("status/interval_seconds"), 60, 10, 3600);
+    config.media.ytdlpPath = normalizedString(values, QStringLiteral("media/ytdlp_path"));
+    config.media.ffmpegPath = normalizedString(values, QStringLiteral("media/ffmpeg_path"));
+    config.playback.defaultQuality = values.value(QStringLiteral("playback/default_quality")).trimmed();
     if (config.playback.defaultQuality.isEmpty()) {
         config.playback.defaultQuality = QStringLiteral("best");
     }
-    config.playback.staleUrlMinutes = clampedInt(settings, QStringLiteral("playback/stale_url_minutes"), 10, 1, 1440);
-    config.network.cookiesFile = normalizedString(settings, QStringLiteral("network/cookies_file"));
-    config.avatars.refreshHours = clampedInt(settings, QStringLiteral("avatars/refresh_hours"), 24, 1, 720);
-    config.logging.level = settings.value(QStringLiteral("logging/level"), QStringLiteral("info")).toString().trimmed().toLower();
+    config.playback.staleUrlMinutes = clampedInt(values, QStringLiteral("playback/stale_url_minutes"), 10, 1, 1440);
+    config.network.cookiesFile = normalizedString(values, QStringLiteral("network/cookies_file"));
+    config.avatars.refreshHours = clampedInt(values, QStringLiteral("avatars/refresh_hours"), 24, 1, 720);
+    config.logging.level = values.value(QStringLiteral("logging/level")).trimmed().toLower();
     if (config.logging.level.isEmpty()) {
         config.logging.level = QStringLiteral("info");
     }
-
     return config;
 }
 
-bool Config::saveSidebarWidth(const QString& path, int width)
+QHash<QString, QString> Config::toValues(const Config& config)
 {
-    if (path.isEmpty()) {
-        return false;
-    }
+    QHash<QString, QString> values;
+    values.insert(QStringLiteral("ui/columns"), QString::number(qBound(1, config.ui.columns, 10)));
+    values.insert(QStringLiteral("ui/sidebar_width"),
+                  QString::number(qBound(kSidebarMinWidth, config.ui.sidebarWidth, kSidebarMaxWidth)));
+    values.insert(QStringLiteral("preview/interval_ms"),
+                  QString::number(qBound(500, config.preview.intervalMs, 3600000)));
+    values.insert(QStringLiteral("preview/concurrency"),
+                  QString::number(qBound(1, config.preview.concurrency, 8)));
+    values.insert(QStringLiteral("preview/resolve_ttl_minutes"),
+                  QString::number(qBound(1, config.preview.resolveTtlMinutes, 60)));
+    values.insert(QStringLiteral("status/interval_seconds"),
+                  QString::number(qBound(10, config.status.intervalSeconds, 3600)));
+    values.insert(QStringLiteral("media/ytdlp_path"), config.media.ytdlpPath.trimmed());
+    values.insert(QStringLiteral("media/ffmpeg_path"), config.media.ffmpegPath.trimmed());
 
-    QSettings settings(path, QSettings::IniFormat);
-    settings.setValue(QStringLiteral("ui/sidebar_width"),
-                      qBound(kSidebarMinWidth, width, kSidebarMaxWidth));
-    settings.sync();
-    return settings.status() == QSettings::NoError;
+    QString defaultQuality = config.playback.defaultQuality.trimmed();
+    if (defaultQuality.isEmpty()) {
+        defaultQuality = QStringLiteral("best");
+    }
+    values.insert(QStringLiteral("playback/default_quality"), defaultQuality);
+    values.insert(QStringLiteral("playback/stale_url_minutes"),
+                  QString::number(qBound(1, config.playback.staleUrlMinutes, 1440)));
+    values.insert(QStringLiteral("network/cookies_file"), config.network.cookiesFile.trimmed());
+    values.insert(QStringLiteral("avatars/refresh_hours"),
+                  QString::number(qBound(1, config.avatars.refreshHours, 720)));
+
+    QString level = config.logging.level.trimmed().toLower();
+    if (level.isEmpty()) {
+        level = QStringLiteral("info");
+    }
+    values.insert(QStringLiteral("logging/level"), level);
+    return values;
 }
 
 QString Config::ytdlpPath() const
@@ -136,72 +155,4 @@ QString Config::ffmpegPath() const
         return media.ffmpegPath;
     }
     return QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("ffmpeg.exe"));
-}
-
-bool Config::writeDefaultFile(const QString& path, QString* error)
-{
-    QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        if (error) {
-            *error = file.errorString();
-        }
-        return false;
-    }
-    file.write(defaultFileContents().toUtf8());
-    if (!file.commit()) {
-        if (error) {
-            *error = file.errorString();
-        }
-        return false;
-    }
-    return true;
-}
-
-QString Config::defaultFileContents()
-{
-    return QStringLiteral(
-        "; Stream Viewer configuration.\n"
-        "; Edit this file and restart the application. Unknown keys are preserved.\n"
-        "\n"
-        "[ui]\n"
-        "; Channel browser column count.\n"
-        "columns=2\n"
-        "; Remembered sidebar width in pixels; updated when the application closes.\n"
-        "sidebar_width=340\n"
-        "\n"
-        "[preview]\n"
-        "; Preview refresh interval in milliseconds.\n"
-        "interval_ms=5000\n"
-        "; Maximum concurrent capture jobs.\n"
-        "concurrency=3\n"
-        "; How long a resolved preview source is cached, in minutes.\n"
-        "resolve_ttl_minutes=3\n"
-        "\n"
-        "[status]\n"
-        "; Online-status probe interval per channel, in seconds.\n"
-        "interval_seconds=60\n"
-        "\n"
-        "[media]\n"
-        "; Override for yt-dlp.exe. Empty means next to the executable.\n"
-        "ytdlp_path=\n"
-        "; Override for ffmpeg.exe. Empty means next to the executable.\n"
-        "ffmpeg_path=\n"
-        "\n"
-        "[playback]\n"
-        "; Initial quality selection: best, or a quality id such as 1080p.\n"
-        "default_quality=best\n"
-        "; Age after which a resolved stream URL must be re-extracted, in minutes.\n"
-        "stale_url_minutes=10\n"
-        "\n"
-        "[network]\n"
-        "; Optional cookies file passed to extractors. Empty disables cookies.\n"
-        "cookies_file=\n"
-        "\n"
-        "[avatars]\n"
-        "; Age after which a stored channel avatar is refreshed, in hours.\n"
-        "refresh_hours=24\n"
-        "\n"
-        "[logging]\n"
-        "; error, warn, info, or debug.\n"
-        "level=info\n");
 }

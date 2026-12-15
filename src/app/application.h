@@ -7,6 +7,7 @@
 #include "database/channel_store.h"
 #include "database/avatar_store.h"
 #include "database/database.h"
+#include "database/settings_store.h"
 #include "players/mpv/mpv_backend_factory.h"
 #include "services/avatar_service.h"
 #include "services/preview_service.h"
@@ -27,7 +28,7 @@ class Application final : public QObject
     Q_OBJECT
 
 public:
-    explicit Application(Config config, QObject* parent = nullptr);
+    explicit Application(Config config, Database database, QObject* parent = nullptr);
     ~Application() override;
 
     bool initialize(QString* error = nullptr);
@@ -38,6 +39,7 @@ private:
     Config m_config;
     PlatformRegistry m_registry;
     Database m_database;
+    SettingsStore m_settingsStore;
     ChannelStore m_channelStore;
     ChannelCatalog m_catalog;
     MpvBackendFactory m_backendFactory;

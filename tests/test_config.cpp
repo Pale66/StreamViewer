@@ -1,37 +1,112 @@
 #include "app/config.h"
+#include "database/database.h"
+#include "database/settings_store.h"
 
 #include <QCoreApplication>
 #include <QDir>
-#include <QFile>
+#include <QFileInfo>
 #include <QSettings>
+#include <QSqlDatabase>
+#include <QSqlError>
+#include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QTest>
+
+namespace {
+
+bool openMigrated(Database& database, QString* error)
+{
+    return database.open(error) && database.migrate(error);
+}
+
+bool runSql(const QString& path, const QString& statement, QString* error)
+{
+    const QString connection = QStringLiteral("settings-test-sql");
+    bool ok = false;
+    {
+        QSqlDatabase sql = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+        sql.setDatabaseName(path);
+        if (!sql.open()) {
+            if (error) {
+                *error = sql.lastError().text();
+            }
+        } else {
+            {
+                QSqlQuery query(sql);
+                ok = query.exec(statement);
+                if (!ok && error) {
+                    *error = query.lastError().text();
+                }
+            }
+            sql.close();
+        }
+    }
+    QSqlDatabase::removeDatabase(connection);
+    return ok;
+}
+
+QString readSqlValue(const QString& path, const QString& statement, QString* error)
+{
+    const QString connection = QStringLiteral("settings-test-query");
+    QString value;
+    {
+        QSqlDatabase sql = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+        sql.setDatabaseName(path);
+        if (!sql.open()) {
+            if (error) {
+                *error = sql.lastError().text();
+            }
+        } else {
+            {
+                QSqlQuery query(sql);
+                if (!query.exec(statement)) {
+                    if (error) {
+                        *error = query.lastError().text();
+                    }
+                } else if (query.next()) {
+                    value = query.value(0).toString();
+                }
+            }
+            sql.close();
+        }
+    }
+    QSqlDatabase::removeDatabase(connection);
+    return value;
+}
+
+} // namespace
 
 class ConfigTest : public QObject
 {
     Q_OBJECT
 
 private slots:
-    void createsFileWithDefaults();
-    void readsConfiguredValues();
-    void clampsOutOfRangeValues();
-    void preservesUnknownKeys();
+    void seedsDefaultsInEmptyDatabase();
+    void readsAndWritesStoredValues();
+    void clampsAndNormalizesValues();
+    void migratesLegacyIniOnce();
     void savesSidebarWidth();
+    void preservesUnknownKeys();
+    void rejectsClosedDatabase();
     void resolvesExecutablePaths();
     void pathsPointAtAppData();
 };
 
-void ConfigTest::createsFileWithDefaults()
+void ConfigTest::seedsDefaultsInEmptyDatabase()
 {
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
-    const QString path = directory.filePath(QStringLiteral("config.ini"));
+    const QString dbPath = directory.filePath(QStringLiteral("channels.db"));
+    const QString legacyPath = directory.filePath(QStringLiteral("config.ini"));
 
-    QVERIFY(!QFile::exists(path));
-    const Config config = Config::load(path);
+    Database database(dbPath);
+    QString error;
+    QVERIFY2(openMigrated(database, &error), qPrintable(error));
 
-    QVERIFY(QFile::exists(path));
-    QCOMPARE(config.filePath, path);
+    SettingsStore store(database);
+    Config config;
+    QVERIFY2(store.loadOrMigrate(legacyPath, config, &error), qPrintable(error));
+
     QCOMPARE(config.ui.columns, 2);
     QCOMPARE(config.ui.sidebarWidth, 340);
     QCOMPARE(config.preview.intervalMs, 5000);
@@ -45,119 +120,231 @@ void ConfigTest::createsFileWithDefaults()
     QVERIFY(config.media.ytdlpPath.isEmpty());
     QVERIFY(config.media.ffmpegPath.isEmpty());
     QVERIFY(config.network.cookiesFile.isEmpty());
+    QVERIFY(!QFileInfo::exists(legacyPath));
+
+    error.clear();
+    QCOMPARE(readSqlValue(dbPath, QStringLiteral("SELECT value FROM settings WHERE key='ui/columns';"), &error),
+             QStringLiteral("2"));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+
+    const Config loaded = store.load(&error);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QCOMPARE(loaded.ui.columns, 2);
 }
 
-void ConfigTest::readsConfiguredValues()
+void ConfigTest::readsAndWritesStoredValues()
 {
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
-    const QString path = directory.filePath(QStringLiteral("config.ini"));
 
-    {
-        QSettings settings(path, QSettings::IniFormat);
-        settings.setValue(QStringLiteral("ui/columns"), 3);
-        settings.setValue(QStringLiteral("ui/sidebar_width"), 240);
-        settings.setValue(QStringLiteral("preview/interval_ms"), 7500);
-        settings.setValue(QStringLiteral("preview/concurrency"), 2);
-        settings.setValue(QStringLiteral("preview/resolve_ttl_minutes"), 5);
-        settings.setValue(QStringLiteral("status/interval_seconds"), 90);
-        settings.setValue(QStringLiteral("media/ytdlp_path"), QStringLiteral("  C:/tools/yt-dlp.exe  "));
-        settings.setValue(QStringLiteral("media/ffmpeg_path"), QStringLiteral("C:/tools/ffmpeg.exe"));
-        settings.setValue(QStringLiteral("playback/default_quality"), QStringLiteral("1080p60"));
-        settings.setValue(QStringLiteral("playback/stale_url_minutes"), 20);
-        settings.setValue(QStringLiteral("network/cookies_file"), QStringLiteral("C:/cookies.txt"));
-        settings.setValue(QStringLiteral("avatars/refresh_hours"), 6);
-        settings.setValue(QStringLiteral("logging/level"), QStringLiteral("WARN"));
-        settings.sync();
-    }
+    Database database(directory.filePath(QStringLiteral("channels.db")));
+    QString error;
+    QVERIFY2(openMigrated(database, &error), qPrintable(error));
 
-    const Config config = Config::load(path);
-    QCOMPARE(config.ui.columns, 3);
-    QCOMPARE(config.ui.sidebarWidth, 240);
-    QCOMPARE(config.preview.intervalMs, 7500);
-    QCOMPARE(config.preview.concurrency, 2);
-    QCOMPARE(config.preview.resolveTtlMinutes, 5);
-    QCOMPARE(config.status.intervalSeconds, 90);
-    QCOMPARE(config.media.ytdlpPath, QStringLiteral("C:/tools/yt-dlp.exe"));
-    QCOMPARE(config.media.ffmpegPath, QStringLiteral("C:/tools/ffmpeg.exe"));
-    QCOMPARE(config.playback.defaultQuality, QStringLiteral("1080p60"));
-    QCOMPARE(config.playback.staleUrlMinutes, 20);
-    QCOMPARE(config.network.cookiesFile, QStringLiteral("C:/cookies.txt"));
-    QCOMPARE(config.avatars.refreshHours, 6);
-    QCOMPARE(config.logging.level, QStringLiteral("warn"));
+    SettingsStore store(database);
+    Config expected;
+    expected.ui.columns = 3;
+    expected.ui.sidebarWidth = 240;
+    expected.preview.intervalMs = 7500;
+    expected.preview.concurrency = 2;
+    expected.preview.resolveTtlMinutes = 5;
+    expected.status.intervalSeconds = 90;
+    expected.media.ytdlpPath = QStringLiteral("C:/tools/yt-dlp.exe");
+    expected.media.ffmpegPath = QStringLiteral("C:/tools/ffmpeg.exe");
+    expected.playback.defaultQuality = QStringLiteral("1080p60");
+    expected.playback.staleUrlMinutes = 20;
+    expected.network.cookiesFile = QStringLiteral("C:/cookies.txt");
+    expected.avatars.refreshHours = 6;
+    expected.logging.level = QStringLiteral("warn");
+    QVERIFY2(store.save(expected, &error), qPrintable(error));
+
+    const Config loaded = store.load(&error);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QCOMPARE(loaded.ui.columns, 3);
+    QCOMPARE(loaded.ui.sidebarWidth, 240);
+    QCOMPARE(loaded.preview.intervalMs, 7500);
+    QCOMPARE(loaded.preview.concurrency, 2);
+    QCOMPARE(loaded.preview.resolveTtlMinutes, 5);
+    QCOMPARE(loaded.status.intervalSeconds, 90);
+    QCOMPARE(loaded.media.ytdlpPath, QStringLiteral("C:/tools/yt-dlp.exe"));
+    QCOMPARE(loaded.media.ffmpegPath, QStringLiteral("C:/tools/ffmpeg.exe"));
+    QCOMPARE(loaded.playback.defaultQuality, QStringLiteral("1080p60"));
+    QCOMPARE(loaded.playback.staleUrlMinutes, 20);
+    QCOMPARE(loaded.network.cookiesFile, QStringLiteral("C:/cookies.txt"));
+    QCOMPARE(loaded.avatars.refreshHours, 6);
+    QCOMPARE(loaded.logging.level, QStringLiteral("warn"));
 }
 
-void ConfigTest::clampsOutOfRangeValues()
+void ConfigTest::clampsAndNormalizesValues()
 {
-    QTemporaryDir directory;
-    QVERIFY(directory.isValid());
-    const QString path = directory.filePath(QStringLiteral("config.ini"));
+    QHash<QString, QString> values;
+    values.insert(QStringLiteral("ui/columns"), QStringLiteral("99"));
+    values.insert(QStringLiteral("ui/sidebar_width"), QStringLiteral("1"));
+    values.insert(QStringLiteral("preview/interval_ms"), QStringLiteral("1"));
+    values.insert(QStringLiteral("preview/concurrency"), QStringLiteral("0"));
+    values.insert(QStringLiteral("preview/resolve_ttl_minutes"), QStringLiteral("1000"));
+    values.insert(QStringLiteral("status/interval_seconds"), QStringLiteral("1"));
+    values.insert(QStringLiteral("media/ytdlp_path"), QStringLiteral("  C:/tools/yt-dlp.exe  "));
+    values.insert(QStringLiteral("playback/default_quality"), QString());
+    values.insert(QStringLiteral("playback/stale_url_minutes"), QStringLiteral("0"));
+    values.insert(QStringLiteral("avatars/refresh_hours"), QStringLiteral("0"));
+    values.insert(QStringLiteral("logging/level"), QString());
 
-    {
-        QSettings settings(path, QSettings::IniFormat);
-        settings.setValue(QStringLiteral("ui/columns"), 99);
-        settings.setValue(QStringLiteral("ui/sidebar_width"), 1);
-        settings.setValue(QStringLiteral("preview/interval_ms"), 1);
-        settings.setValue(QStringLiteral("preview/concurrency"), 0);
-        settings.setValue(QStringLiteral("preview/resolve_ttl_minutes"), 1000);
-        settings.setValue(QStringLiteral("status/interval_seconds"), 1);
-        settings.setValue(QStringLiteral("playback/default_quality"), QString());
-        settings.setValue(QStringLiteral("playback/stale_url_minutes"), 0);
-        settings.setValue(QStringLiteral("avatars/refresh_hours"), 0);
-        settings.setValue(QStringLiteral("logging/level"), QString());
-        settings.sync();
-    }
-
-    const Config config = Config::load(path);
+    const Config config = Config::fromValues(values);
     QCOMPARE(config.ui.columns, 10);
     QCOMPARE(config.ui.sidebarWidth, 36);
     QCOMPARE(config.preview.intervalMs, 500);
     QCOMPARE(config.preview.concurrency, 1);
     QCOMPARE(config.preview.resolveTtlMinutes, 60);
     QCOMPARE(config.status.intervalSeconds, 10);
+    QCOMPARE(config.media.ytdlpPath, QStringLiteral("C:/tools/yt-dlp.exe"));
     QCOMPARE(config.playback.defaultQuality, QStringLiteral("best"));
     QCOMPARE(config.playback.staleUrlMinutes, 1);
     QCOMPARE(config.avatars.refreshHours, 1);
     QCOMPARE(config.logging.level, QStringLiteral("info"));
+
+    values.insert(QStringLiteral("ui/columns"), QStringLiteral("not-a-number"));
+    QCOMPARE(Config::fromValues(values).ui.columns, 2);
+
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    Database database(directory.filePath(QStringLiteral("channels.db")));
+    QString error;
+    QVERIFY2(openMigrated(database, &error), qPrintable(error));
+
+    SettingsStore store(database);
+    Config outOfRange;
+    outOfRange.ui.columns = 99;
+    outOfRange.ui.sidebarWidth = 1;
+    outOfRange.preview.intervalMs = 1;
+    outOfRange.logging.level = QStringLiteral("DEBUG");
+    QVERIFY2(store.save(outOfRange, &error), qPrintable(error));
+
+    const Config loaded = store.load(&error);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QCOMPARE(loaded.ui.columns, 10);
+    QCOMPARE(loaded.ui.sidebarWidth, 36);
+    QCOMPARE(loaded.preview.intervalMs, 500);
+    QCOMPARE(loaded.logging.level, QStringLiteral("debug"));
 }
 
-void ConfigTest::preservesUnknownKeys()
+void ConfigTest::migratesLegacyIniOnce()
 {
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
-    const QString path = directory.filePath(QStringLiteral("config.ini"));
+    const QString legacyPath = directory.filePath(QStringLiteral("config.ini"));
 
     {
-        QSettings settings(path, QSettings::IniFormat);
-        settings.setValue(QStringLiteral("ui/columns"), 2);
+        QSettings settings(legacyPath, QSettings::IniFormat);
+        settings.setValue(QStringLiteral("ui/columns"), 4);
+        settings.setValue(QStringLiteral("ui/sidebar_width"), 420);
+        settings.setValue(QStringLiteral("preview/interval_ms"), 6500);
+        settings.setValue(QStringLiteral("media/ffmpeg_path"), QStringLiteral("C:/legacy/ffmpeg.exe"));
+        settings.setValue(QStringLiteral("playback/default_quality"), QStringLiteral("720p"));
+        settings.setValue(QStringLiteral("logging/level"), QStringLiteral("WARN"));
         settings.setValue(QStringLiteral("custom/keep_me"), QStringLiteral("yes"));
         settings.sync();
     }
 
-    Config::load(path);
+    Database database(directory.filePath(QStringLiteral("channels.db")));
+    QString error;
+    QVERIFY2(openMigrated(database, &error), qPrintable(error));
 
-    QSettings settings(path, QSettings::IniFormat);
-    QCOMPARE(settings.value(QStringLiteral("custom/keep_me")).toString(), QStringLiteral("yes"));
+    SettingsStore store(database);
+    Config migrated;
+    QVERIFY2(store.loadOrMigrate(legacyPath, migrated, &error), qPrintable(error));
+    QCOMPARE(migrated.ui.columns, 4);
+    QCOMPARE(migrated.ui.sidebarWidth, 420);
+    QCOMPARE(migrated.preview.intervalMs, 6500);
+    QCOMPARE(migrated.media.ffmpegPath, QStringLiteral("C:/legacy/ffmpeg.exe"));
+    QCOMPARE(migrated.playback.defaultQuality, QStringLiteral("720p"));
+    QCOMPARE(migrated.logging.level, QStringLiteral("warn"));
+
+    // Once the database has settings, later launches no longer read the file.
+    {
+        QSettings settings(legacyPath, QSettings::IniFormat);
+        settings.setValue(QStringLiteral("ui/columns"), 9);
+        settings.sync();
+    }
+    Config reloaded;
+    QVERIFY2(store.loadOrMigrate(legacyPath, reloaded, &error), qPrintable(error));
+    QCOMPARE(reloaded.ui.columns, 4);
+    QVERIFY(QFileInfo::exists(legacyPath));
 }
 
 void ConfigTest::savesSidebarWidth()
 {
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
-    const QString path = directory.filePath(QStringLiteral("config.ini"));
 
+    Database database(directory.filePath(QStringLiteral("channels.db")));
+    QString error;
+    QVERIFY2(openMigrated(database, &error), qPrintable(error));
+
+    SettingsStore store(database);
+    QVERIFY2(store.save(Config{}, &error), qPrintable(error));
+    QVERIFY2(store.saveSidebarWidth(128, &error), qPrintable(error));
+    QCOMPARE(store.load(&error).ui.sidebarWidth, 128);
+
+    QVERIFY2(store.saveSidebarWidth(1, &error), qPrintable(error));
+    QCOMPARE(store.load(&error).ui.sidebarWidth, Config::kSidebarMinWidth);
+}
+
+void ConfigTest::preservesUnknownKeys()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString dbPath = directory.filePath(QStringLiteral("channels.db"));
+
+    QString error;
     {
-        QSettings settings(path, QSettings::IniFormat);
-        settings.setValue(QStringLiteral("custom/keep_me"), QStringLiteral("yes"));
-        settings.sync();
+        Database database(dbPath);
+        QVERIFY2(openMigrated(database, &error), qPrintable(error));
+        SettingsStore store(database);
+        QVERIFY2(store.save(Config{}, &error), qPrintable(error));
     }
 
-    QVERIFY(Config::saveSidebarWidth(path, 128));
+    QVERIFY2(runSql(dbPath,
+                    QStringLiteral("INSERT INTO settings (key, value) VALUES ('custom/keep_me', 'yes');"),
+                    &error),
+             qPrintable(error));
 
-    QSettings settings(path, QSettings::IniFormat);
-    QCOMPARE(settings.value(QStringLiteral("ui/sidebar_width")).toInt(), 128);
-    QCOMPARE(settings.value(QStringLiteral("custom/keep_me")).toString(), QStringLiteral("yes"));
-    QCOMPARE(Config::load(path).ui.sidebarWidth, 128);
+    {
+        Database database(dbPath);
+        QVERIFY2(openMigrated(database, &error), qPrintable(error));
+        SettingsStore store(database);
+        Config config = store.load(&error);
+        QCOMPARE(config.ui.columns, 2);
+        config.ui.columns = 5;
+        QVERIFY2(store.save(config, &error), qPrintable(error));
+    }
+
+    QCOMPARE(readSqlValue(dbPath, QStringLiteral("SELECT value FROM settings WHERE key='custom/keep_me';"), &error),
+             QStringLiteral("yes"));
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+}
+
+void ConfigTest::rejectsClosedDatabase()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+
+    Database database(directory.filePath(QStringLiteral("channels.db")));
+    SettingsStore store(database);
+
+    QString error;
+    const Config loaded = store.load(&error);
+    QVERIFY(!error.isEmpty());
+    QCOMPARE(loaded.ui.columns, 2);
+
+    error.clear();
+    Config config;
+    QVERIFY(!store.loadOrMigrate(directory.filePath(QStringLiteral("config.ini")), config, &error));
+    QVERIFY(!error.isEmpty());
+
+    error.clear();
+    QVERIFY(!store.save(config, &error));
+    QVERIFY(!error.isEmpty());
 }
 
 void ConfigTest::resolvesExecutablePaths()
@@ -178,7 +365,7 @@ void ConfigTest::pathsPointAtAppData()
     QVERIFY(!appData.isEmpty());
     QCOMPARE(Config::logsDir(), QDir(appData).filePath(QStringLiteral("logs")));
     QCOMPARE(Config::databasePath(), QDir(appData).filePath(QStringLiteral("channels.db")));
-    QVERIFY(Config::defaultPath().endsWith(QStringLiteral("config.ini")));
+    QVERIFY(Config::legacyPath().endsWith(QStringLiteral("config.ini")));
 }
 
 QTEST_GUILESS_MAIN(ConfigTest)

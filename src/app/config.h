@@ -1,12 +1,10 @@
 #pragma once
 
+#include <QHash>
 #include <QString>
 
-// Application configuration loaded from config.ini.
-//
-// The file is created with documented defaults on first start. Missing keys
-// fall back to the defaults below; unknown keys are preserved when the sidebar
-// width is written back on exit.
+// Application settings persisted in the SQLite settings table as section/key
+// rows. Missing keys fall back to the defaults below.
 class Config
 {
 public:
@@ -53,18 +51,17 @@ public:
     Avatars avatars;
     Logging logging;
 
-    QString filePath;
+    // Reads a legacy config.ini for one-time migration into the database.
+    // Missing keys fall back to defaults and the file is never modified.
+    static Config loadIni(const QString& path);
 
-    // Loads the configuration, creating the file with documented defaults
-    // when it does not exist yet.
-    static Config load(const QString& path);
+    // Converts between validated settings and the flat section/key map.
+    static Config fromValues(const QHash<QString, QString>& values);
+    static QHash<QString, QString> toValues(const Config& config);
 
-    // Writes the remembered sidebar width into the configuration file.
-    static bool saveSidebarWidth(const QString& path, int width);
-
-    // config.ini next to the executable, or in %LOCALAPPDATA%\StreamViewer
-    // when the application folder is not writable.
-    static QString defaultPath();
+    // Legacy config.ini location used for one-time migration: next to the
+    // executable when it exists there, otherwise in %LOCALAPPDATA%\StreamViewer.
+    static QString legacyPath();
 
     static QString appDataDir();
     static QString logsDir();
@@ -74,8 +71,4 @@ public:
     // application executable.
     QString ytdlpPath() const;
     QString ffmpegPath() const;
-
-private:
-    static bool writeDefaultFile(const QString& path, QString* error);
-    static QString defaultFileContents();
 };

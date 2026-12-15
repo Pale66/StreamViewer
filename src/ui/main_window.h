@@ -11,6 +11,7 @@ class MultiViewPage;
 class PlayerManager;
 class PlatformRegistry;
 class PreviewService;
+class SettingsStore;
 class StatusService;
 class QKeyEvent;
 class QPushButton;
@@ -24,9 +25,9 @@ class MainWindow final : public QMainWindow
     Q_OBJECT
 
 public:
-    MainWindow(const Config& config, const PlatformRegistry& registry, ChannelCatalog& catalog,
-               PlayerManager& playerManager, StatusService& statusService, AvatarService& avatarService,
-               PreviewService& previewService, QWidget* parent = nullptr);
+    MainWindow(const Config& config, SettingsStore& settingsStore, const PlatformRegistry& registry,
+               ChannelCatalog& catalog, PlayerManager& playerManager, StatusService& statusService,
+               AvatarService& avatarService, PreviewService& previewService, QWidget* parent = nullptr);
 
     // Destroys the render surfaces before player backends are released.
     void prepareShutdown();
@@ -54,6 +55,7 @@ private:
 
     const PlatformRegistry& m_registry;
     ChannelCatalog& m_catalog;
+    SettingsStore& m_settingsStore;
     PlayerManager& m_playerManager;
     StatusService& m_statusService;
     AvatarService& m_avatarService;
@@ -68,7 +70,6 @@ private:
     QPushButton* m_multiViewButton = nullptr;
     SidebarToggleButton* m_sidebarToggle = nullptr;
     QVariantAnimation* m_sidebarAnimation = nullptr;
-    QString m_configFilePath;
     int m_sidebarWidth = 340;
     int m_statusIntervalSeconds = 60;
     bool m_sidebarVisible = true;

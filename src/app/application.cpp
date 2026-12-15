@@ -6,10 +6,11 @@
 
 #include <utility>
 
-Application::Application(Config config, QObject* parent)
+Application::Application(Config config, Database database, QObject* parent)
     : QObject(parent)
     , m_config(std::move(config))
-    , m_database(Config::databasePath())
+    , m_database(std::move(database))
+    , m_settingsStore(m_database)
     , m_channelStore(m_database)
     , m_catalog(m_channelStore)
     , m_backendFactory(m_config.ytdlpPath(), m_config.network.cookiesFile)
@@ -59,8 +60,8 @@ bool Application::initialize(QString* error)
     m_previewService.setConcurrency(m_config.preview.concurrency);
     m_previewService.setResolveTtlMinutes(m_config.preview.resolveTtlMinutes);
 
-    m_window = std::make_unique<MainWindow>(m_config, m_registry, m_catalog, m_playerManager, m_statusService,
-                                            m_avatarService, m_previewService);
+    m_window = std::make_unique<MainWindow>(m_config, m_settingsStore, m_registry, m_catalog, m_playerManager,
+                                            m_statusService, m_avatarService, m_previewService);
 
     m_statusService.setChannels(m_catalog.channels(), m_config.status.intervalSeconds);
     m_statusService.start();

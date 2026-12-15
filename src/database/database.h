@@ -8,13 +8,15 @@ struct sqlite3;
 class Database
 {
 public:
-    static constexpr int kSchemaVersion = 2;
+    static constexpr int kSchemaVersion = 3;
 
     explicit Database(QString path);
     ~Database();
 
     Database(const Database&) = delete;
     Database& operator=(const Database&) = delete;
+    Database(Database&& other) noexcept;
+    Database& operator=(Database&& other) noexcept;
 
     bool open(QString* error = nullptr);
     void close();

@@ -57,6 +57,26 @@ Database::~Database()
     close();
 }
 
+Database::Database(Database&& other) noexcept
+    : m_path(std::move(other.m_path))
+    , m_db(other.m_db)
+{
+    other.m_db = nullptr;
+    other.m_path.clear();
+}
+
+Database& Database::operator=(Database&& other) noexcept
+{
+    if (this != &other) {
+        close();
+        m_path = std::move(other.m_path);
+        m_db = other.m_db;
+        other.m_db = nullptr;
+        other.m_path.clear();
+    }
+    return *this;
+}
+
 bool Database::open(QString* error)
 {
     if (m_db) {
@@ -178,6 +198,25 @@ bool Database::migrate(QString* error)
                                   error);
 
         if (!created || !exec(m_db, "PRAGMA user_version=2;", error) || !exec(m_db, "COMMIT;", error)) {
+            exec(m_db, "ROLLBACK;", nullptr);
+            return false;
+        }
+    }
+
+    if (version < 3) {
+        if (!exec(m_db, "BEGIN IMMEDIATE;", error)) {
+            return false;
+        }
+
+        // Settings mirror the former config.ini section/key layout.
+        const bool created = exec(m_db,
+                                  "CREATE TABLE IF NOT EXISTS settings ("
+                                  "  key TEXT PRIMARY KEY,"
+                                  "  value TEXT NOT NULL"
+                                  ");",
+                                  error);
+
+        if (!created || !exec(m_db, "PRAGMA user_version=3;", error) || !exec(m_db, "COMMIT;", error)) {
             exec(m_db, "ROLLBACK;", nullptr);
             return false;
         }

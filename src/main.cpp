@@ -1,11 +1,15 @@
 #include "app/application.h"
 #include "app/config.h"
 #include "app/logging.h"
+#include "database/database.h"
+#include "database/settings_store.h"
 
 #include <QApplication>
 #include <QMessageBox>
 #include <QPalette>
 #include <QStyleFactory>
+
+#include <utility>
 
 namespace {
 
@@ -45,16 +49,35 @@ int main(int argc, char* argv[])
 
     applyDarkPalette();
 
-    const Config config = Config::load(Config::defaultPath());
+    Database database(Config::databasePath());
+    QString error;
+    if (!database.open(&error)) {
+        qCritical("Could not open the settings database: %s", qPrintable(error));
+        QMessageBox::critical(nullptr, QStringLiteral("Stream Viewer"), error);
+        return 1;
+    }
+    if (!database.migrate(&error)) {
+        qCritical("Could not prepare the settings database: %s", qPrintable(error));
+        QMessageBox::critical(nullptr, QStringLiteral("Stream Viewer"), error);
+        return 1;
+    }
+
+    SettingsStore settings(database);
+    Config config;
+    if (!settings.loadOrMigrate(Config::legacyPath(), config, &error)) {
+        qCritical("Could not load the settings: %s", qPrintable(error));
+        QMessageBox::critical(nullptr, QStringLiteral("Stream Viewer"), error);
+        return 1;
+    }
+
     Logger::install(config);
-    qInfo("Starting Stream Viewer 0.1.0 (config: %s, log: %s)",
-          qPrintable(config.filePath),
+    qInfo("Starting Stream Viewer 0.1.0 (database: %s, log: %s)",
+          qPrintable(database.path()),
           qPrintable(Logger::currentLogFile()));
 
     int exitCode = 0;
     {
-        Application core(config);
-        QString error;
+        Application core(config, std::move(database));
         if (!core.initialize(&error)) {
             qCritical("Startup failed: %s", qPrintable(error));
             QMessageBox::critical(nullptr, QStringLiteral("Stream Viewer"), error);
