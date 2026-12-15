@@ -9,7 +9,9 @@
 #include "services/status_service.h"
 #include "ui/channel_browser/channel_browser_page.h"
 #include "ui/multiview/multiview_page.h"
+#include "ui/sidebar_toggle_button.h"
 
+#include <QEasingCurve>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QMessageBox>
@@ -19,6 +21,15 @@
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QVBoxLayout>
+#include <QVariantAnimation>
+
+namespace {
+
+constexpr int kSidebarMinWidth = 260;
+constexpr int kSidebarDefaultWidth = 340;
+constexpr int kSidebarAnimationMs = 200;
+
+} // namespace
 
 MainWindow::MainWindow(const Config& config, const PlatformRegistry& registry, ChannelCatalog& catalog,
                        PlayerManager& playerManager, StatusService& statusService,
@@ -54,19 +65,13 @@ void MainWindow::buildUi(const Config& config)
     navigationLayout->setContentsMargins(12, 8, 12, 8);
     navigationLayout->setSpacing(8);
 
-    m_browserButton = new QPushButton(QStringLiteral("Channel Browser"), m_navigation);
     m_multiViewButton = new QPushButton(QStringLiteral("Player"), m_navigation);
-    for (QPushButton* button : {m_browserButton, m_multiViewButton}) {
-        button->setCheckable(true);
-        button->setMinimumWidth(140);
-        button->setStyleSheet(QStringLiteral(
-            "QPushButton { background: transparent; color: #c6cad2; border: 1px solid #333842;"
-            " border-radius: 4px; padding: 6px 14px; }"
-            "QPushButton:checked { background: #3d7eff; color: white; border-color: #3d7eff; }"
-            "QPushButton:hover:!checked { border-color: #4b5160; }"));
-    }
+    m_multiViewButton->setMinimumWidth(140);
+    m_multiViewButton->setStyleSheet(QStringLiteral(
+        "QPushButton { background: transparent; color: #c6cad2; border: 1px solid #333842;"
+        " border-radius: 4px; padding: 6px 14px; }"
+        "QPushButton:hover { border-color: #4b5160; }"));
 
-    navigationLayout->addWidget(m_browserButton);
     navigationLayout->addWidget(m_multiViewButton);
     navigationLayout->addStretch(1);
     layout->addWidget(m_navigation);
@@ -82,7 +87,8 @@ void MainWindow::buildUi(const Config& config)
     // It shares the services with the full page but keeps its own widget state.
     m_sidebar = new ChannelBrowserPage(m_registry, m_catalog, 1,
                                        ChannelBrowserPage::Mode::Sidebar, central);
-    m_sidebar->setMinimumWidth(260);
+    m_sidebar->setMinimumWidth(kSidebarMinWidth);
+    m_sidebarWidth = kSidebarDefaultWidth;
 
     m_contentSplitter = new QSplitter(Qt::Horizontal, central);
     m_contentSplitter->setObjectName(QStringLiteral("contentSplitter"));
@@ -91,8 +97,28 @@ void MainWindow::buildUi(const Config& config)
     m_contentSplitter->addWidget(m_stack);
     m_contentSplitter->setStretchFactor(0, 0);
     m_contentSplitter->setStretchFactor(1, 1);
-    m_contentSplitter->setSizes({340, 1000});
+    m_contentSplitter->setSizes({kSidebarDefaultWidth, 1000});
     layout->addWidget(m_contentSplitter, 1);
+
+    m_sidebarToggle = new SidebarToggleButton(m_multiView);
+    m_sidebarToggle->setAvailable(false);
+
+    m_sidebarAnimation = new QVariantAnimation(this);
+    m_sidebarAnimation->setDuration(kSidebarAnimationMs);
+    m_sidebarAnimation->setEasingCurve(QEasingCurve::InOutCubic);
+    connect(m_sidebarAnimation, &QVariantAnimation::valueChanged, this,
+            [this](const QVariant& value) { applySidebarSplitterWidth(value.toInt()); });
+    connect(m_sidebarAnimation, &QVariantAnimation::finished, this,
+            &MainWindow::finishSidebarAnimation);
+    connect(m_contentSplitter, &QSplitter::splitterMoved, this, [this]() {
+        if (m_sidebarAnimation && m_sidebarAnimation->state() == QAbstractAnimation::Running) {
+            return;
+        }
+        const int width = m_contentSplitter->sizes().value(0);
+        if (width > 0) {
+            m_sidebarWidth = width;
+        }
+    });
 
     setCentralWidget(central);
 
@@ -103,7 +129,7 @@ void MainWindow::buildUi(const Config& config)
     auto* openglWarmup = new QOpenGLWidget(central);
     openglWarmup->hide();
 
-    connect(m_browserButton, &QPushButton::clicked, this, &MainWindow::toggleBrowser);
+    connect(m_sidebarToggle, &QToolButton::clicked, this, &MainWindow::toggleBrowser);
     connect(m_multiViewButton, &QPushButton::clicked, this, &MainWindow::showPlayerPage);
 
     for (ChannelBrowserPage* page : {m_browser, m_sidebar}) {
@@ -172,29 +198,34 @@ void MainWindow::refreshBrowser()
 
 void MainWindow::showPlayerPage()
 {
+    const bool wasBrowser = m_stack->currentWidget() == m_browser;
     m_stack->setCurrentWidget(m_multiView);
-    m_sidebar->setVisible(m_sidebarVisible);
-    m_browserButton->setChecked(m_sidebarVisible);
+    m_navigation->hide();
     m_multiViewButton->hide();
-    m_multiViewButton->setChecked(false);
+    if (wasBrowser) {
+        syncSidebarInstant();
+    }
+    m_sidebarToggle->setAvailable(!m_fullScreen);
     updatePreviewActivity();
 }
 
 void MainWindow::showFullBrowser()
 {
     m_stack->setCurrentWidget(m_browser);
-    m_sidebar->hide();
-    m_browserButton->setChecked(true);
+    m_navigation->show();
     m_multiViewButton->show();
-    m_multiViewButton->setChecked(false);
+    m_sidebarToggle->setAvailable(false);
+    m_sidebarAnimation->stop();
+    m_sidebar->hide();
+    m_sidebar->setMinimumWidth(kSidebarMinWidth);
+    m_sidebar->setMaximumWidth(QWIDGETSIZE_MAX);
+    m_contentSplitter->setChildrenCollapsible(false);
     updatePreviewActivity();
 }
 
 void MainWindow::toggleBrowser()
 {
-    if (m_stack->currentWidget() == m_browser) {
-        m_sidebarVisible = true;
-        showPlayerPage();
+    if (m_stack->currentWidget() == m_browser || m_fullScreen) {
         return;
     }
     setSidebarVisible(!m_sidebarVisible);
@@ -203,10 +234,111 @@ void MainWindow::toggleBrowser()
 void MainWindow::setSidebarVisible(bool visible)
 {
     m_sidebarVisible = visible;
-    if (m_stack->currentWidget() != m_browser) {
-        m_sidebar->setVisible(visible);
+
+    if (m_stack->currentWidget() == m_browser || m_fullScreen) {
+        m_sidebarAnimation->stop();
+        m_sidebar->hide();
+        m_sidebar->setMinimumWidth(kSidebarMinWidth);
+        m_sidebar->setMaximumWidth(QWIDGETSIZE_MAX);
+        m_contentSplitter->setChildrenCollapsible(false);
+        updatePreviewActivity();
+        return;
     }
-    m_browserButton->setChecked(visible || m_stack->currentWidget() == m_browser);
+
+    m_sidebarAnimation->stop();
+
+    if (visible) {
+        if (!m_sidebar->isHidden() && m_contentSplitter->sizes().value(0) >= m_sidebarWidth) {
+            updatePreviewActivity();
+            return;
+        }
+
+        const int startWidth = m_sidebar->isHidden() ? 0 : m_contentSplitter->sizes().value(0);
+        m_sidebar->setMinimumWidth(0);
+        m_sidebar->setMaximumWidth(QWIDGETSIZE_MAX);
+        m_contentSplitter->setChildrenCollapsible(true);
+        if (m_sidebar->isHidden()) {
+            m_sidebar->show();
+        }
+        applySidebarSplitterWidth(startWidth);
+        startSidebarAnimation(startWidth, m_sidebarWidth);
+    } else {
+        if (m_sidebar->isHidden()) {
+            updatePreviewActivity();
+            return;
+        }
+
+        const int startWidth = m_contentSplitter->sizes().value(0);
+        m_sidebar->setMinimumWidth(0);
+        m_sidebar->setMaximumWidth(QWIDGETSIZE_MAX);
+        m_contentSplitter->setChildrenCollapsible(true);
+        startSidebarAnimation(startWidth, 0);
+    }
+    updatePreviewActivity();
+}
+
+void MainWindow::syncSidebarInstant()
+{
+    m_sidebarAnimation->stop();
+    m_sidebar->setMinimumWidth(kSidebarMinWidth);
+    m_sidebar->setMaximumWidth(QWIDGETSIZE_MAX);
+    m_contentSplitter->setChildrenCollapsible(false);
+
+    if (m_sidebarVisible && !m_fullScreen) {
+        m_sidebar->show();
+        const QList<int> sizes = m_contentSplitter->sizes();
+        int total = 0;
+        for (int size : sizes) {
+            total += size;
+        }
+        if (total <= 0) {
+            total = m_contentSplitter->width();
+        }
+        if (total > m_sidebarWidth) {
+            m_contentSplitter->setSizes({m_sidebarWidth, total - m_sidebarWidth});
+        }
+    } else {
+        m_sidebar->hide();
+    }
+}
+
+void MainWindow::startSidebarAnimation(int fromWidth, int toWidth)
+{
+    m_sidebarAnimation->stop();
+    m_sidebarAnimation->setStartValue(fromWidth);
+    m_sidebarAnimation->setEndValue(toWidth);
+    m_sidebarAnimation->start();
+}
+
+void MainWindow::applySidebarSplitterWidth(int width)
+{
+    const QList<int> sizes = m_contentSplitter->sizes();
+    int total = 0;
+    for (int size : sizes) {
+        total += size;
+    }
+    if (total <= 0) {
+        total = m_contentSplitter->width();
+    }
+    if (total <= 0) {
+        return;
+    }
+
+    const int clamped = qBound(0, width, qMax(0, total - 1));
+    m_contentSplitter->setSizes({clamped, qMax(0, total - clamped)});
+}
+
+void MainWindow::finishSidebarAnimation()
+{
+    m_sidebar->setMinimumWidth(kSidebarMinWidth);
+    m_sidebar->setMaximumWidth(QWIDGETSIZE_MAX);
+    m_contentSplitter->setChildrenCollapsible(false);
+
+    if (m_sidebarVisible) {
+        applySidebarSplitterWidth(m_sidebarWidth);
+    } else {
+        m_sidebar->hide();
+    }
     updatePreviewActivity();
 }
 
@@ -276,14 +408,24 @@ void MainWindow::setFullScreenMode(bool fullscreen)
         m_wasMaximized = isMaximized();
         m_navigation->hide();
         statusBar()->hide();
+        m_sidebarToggle->setAvailable(false);
+        m_sidebarAnimation->stop();
         m_sidebar->hide();
+        m_sidebar->setMinimumWidth(kSidebarMinWidth);
+        m_sidebar->setMaximumWidth(QWIDGETSIZE_MAX);
+        m_contentSplitter->setChildrenCollapsible(false);
         updatePreviewActivity();
         showFullScreen();
     } else {
-        m_navigation->show();
         statusBar()->show();
+        if (m_stack->currentWidget() == m_browser) {
+            m_navigation->show();
+        } else {
+            m_navigation->hide();
+        }
         if (m_stack->currentWidget() == m_multiView) {
-            m_sidebar->setVisible(m_sidebarVisible);
+            syncSidebarInstant();
+            m_sidebarToggle->setAvailable(true);
         }
         updatePreviewActivity();
         if (m_wasMaximized) {
@@ -306,6 +448,12 @@ void MainWindow::keyPressEvent(QKeyEvent* event)
 void MainWindow::prepareShutdown()
 {
     m_shuttingDown = true;
+    if (m_sidebarAnimation) {
+        m_sidebarAnimation->stop();
+    }
+    if (m_sidebarToggle) {
+        m_sidebarToggle->setAvailable(false);
+    }
     if (m_multiView) {
         m_multiView->closeAll();
     }

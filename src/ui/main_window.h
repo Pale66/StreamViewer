@@ -15,6 +15,8 @@ class QKeyEvent;
 class QPushButton;
 class QSplitter;
 class QStackedWidget;
+class QVariantAnimation;
+class SidebarToggleButton;
 
 class MainWindow final : public QMainWindow
 {
@@ -40,6 +42,10 @@ private:
     void showFullBrowser();
     void toggleBrowser();
     void setSidebarVisible(bool visible);
+    void syncSidebarInstant();
+    void startSidebarAnimation(int fromWidth, int toWidth);
+    void applySidebarSplitterWidth(int width);
+    void finishSidebarAnimation();
     void updatePreviewActivity();
     void openChannel(qint64 channelId, bool switchToMultiView);
     void removeChannel(qint64 channelId);
@@ -58,8 +64,10 @@ private:
     ChannelBrowserPage* m_browser = nullptr;
     ChannelBrowserPage* m_sidebar = nullptr;
     MultiViewPage* m_multiView = nullptr;
-    QPushButton* m_browserButton = nullptr;
     QPushButton* m_multiViewButton = nullptr;
+    SidebarToggleButton* m_sidebarToggle = nullptr;
+    QVariantAnimation* m_sidebarAnimation = nullptr;
+    int m_sidebarWidth = 340;
     int m_statusIntervalSeconds = 60;
     bool m_sidebarVisible = true;
     bool m_fullScreen = false;
