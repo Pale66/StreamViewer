@@ -10,6 +10,7 @@
 #include "services/status_service.h"
 #include "ui/channel_browser/channel_browser_page.h"
 #include "ui/multiview/multiview_page.h"
+#include "ui/settings/settings_page.h"
 #include "ui/sidebar_toggle_button.h"
 
 #include <QDebug>
@@ -29,6 +30,17 @@
 namespace {
 
 constexpr int kSidebarAnimationMs = 200;
+
+QPushButton* createNavigationButton(const QString& text, QWidget* parent)
+{
+    auto* button = new QPushButton(text, parent);
+    button->setMinimumWidth(140);
+    button->setStyleSheet(QStringLiteral(
+        "QPushButton { background: transparent; color: #c6cad2; border: 1px solid #333842;"
+        " border-radius: 4px; padding: 6px 14px; }"
+        "QPushButton:hover { border-color: #4b5160; }"));
+    return button;
+}
 
 } // namespace
 
@@ -67,23 +79,27 @@ void MainWindow::buildUi(const Config& config)
     navigationLayout->setContentsMargins(12, 8, 12, 8);
     navigationLayout->setSpacing(8);
 
-    m_multiViewButton = new QPushButton(QStringLiteral("Player"), m_navigation);
-    m_multiViewButton->setMinimumWidth(140);
-    m_multiViewButton->setStyleSheet(QStringLiteral(
-        "QPushButton { background: transparent; color: #c6cad2; border: 1px solid #333842;"
-        " border-radius: 4px; padding: 6px 14px; }"
-        "QPushButton:hover { border-color: #4b5160; }"));
+    m_multiViewButton = createNavigationButton(QStringLiteral("Player"), m_navigation);
+    m_channelsButton = createNavigationButton(QStringLiteral("Channels"), m_navigation);
+    m_channelsButton->setToolTip(QStringLiteral("Back to the channel browser"));
+    m_channelsButton->hide();
+    m_settingsButton = createNavigationButton(QStringLiteral("Settings"), m_navigation);
+    m_settingsButton->setToolTip(QStringLiteral("Open settings"));
 
     navigationLayout->addWidget(m_multiViewButton);
+    navigationLayout->addWidget(m_channelsButton);
     navigationLayout->addStretch(1);
+    navigationLayout->addWidget(m_settingsButton);
     layout->addWidget(m_navigation);
 
     m_stack = new QStackedWidget(central);
     m_browser = new ChannelBrowserPage(m_registry, m_catalog, config.ui.columns,
                                        ChannelBrowserPage::Mode::FullPage, m_stack);
     m_multiView = new MultiViewPage(m_playerManager, m_stack);
+    m_settingsPage = new SettingsPage(m_settingsStore, config, m_stack);
     m_stack->addWidget(m_browser);
     m_stack->addWidget(m_multiView);
+    m_stack->addWidget(m_settingsPage);
 
     // The sidebar is a narrow, one-column browser that sits next to the Player.
     // It shares the services with the full page but keeps its own widget state.
@@ -134,6 +150,8 @@ void MainWindow::buildUi(const Config& config)
 
     connect(m_sidebarToggle, &QToolButton::clicked, this, &MainWindow::toggleBrowser);
     connect(m_multiViewButton, &QPushButton::clicked, this, &MainWindow::showPlayerPage);
+    connect(m_channelsButton, &QPushButton::clicked, this, &MainWindow::showFullBrowser);
+    connect(m_settingsButton, &QPushButton::clicked, this, &MainWindow::showSettingsPage);
 
     for (ChannelBrowserPage* page : {m_browser, m_sidebar}) {
         connect(page, &ChannelBrowserPage::channelOpenRequested, this,
@@ -204,11 +222,11 @@ void MainWindow::refreshBrowser()
 
 void MainWindow::showPlayerPage()
 {
-    const bool wasBrowser = m_stack->currentWidget() == m_browser;
+    const bool wasFullView = m_stack->currentWidget() != m_multiView;
     m_stack->setCurrentWidget(m_multiView);
     m_navigation->hide();
     m_multiViewButton->hide();
-    if (wasBrowser) {
+    if (wasFullView) {
         syncSidebarInstant();
     }
     m_sidebarToggle->setAvailable(!m_fullScreen);
@@ -220,6 +238,8 @@ void MainWindow::showFullBrowser()
     m_stack->setCurrentWidget(m_browser);
     m_navigation->show();
     m_multiViewButton->show();
+    m_channelsButton->hide();
+    m_settingsButton->show();
     m_sidebarToggle->setAvailable(false);
     m_sidebarAnimation->stop();
     m_sidebar->hide();
@@ -229,9 +249,26 @@ void MainWindow::showFullBrowser()
     updatePreviewActivity();
 }
 
+void MainWindow::showSettingsPage()
+{
+    m_stack->setCurrentWidget(m_settingsPage);
+    m_navigation->show();
+    m_multiViewButton->show();
+    m_channelsButton->show();
+    m_settingsButton->hide();
+    m_sidebarToggle->setAvailable(false);
+    m_sidebarAnimation->stop();
+    m_sidebar->hide();
+    m_sidebar->setMinimumWidth(Config::kSidebarMinWidth);
+    m_sidebar->setMaximumWidth(QWIDGETSIZE_MAX);
+    m_contentSplitter->setChildrenCollapsible(false);
+    m_settingsPage->reload();
+    updatePreviewActivity();
+}
+
 void MainWindow::toggleBrowser()
 {
-    if (m_stack->currentWidget() == m_browser || m_fullScreen) {
+    if (m_stack->currentWidget() != m_multiView || m_fullScreen) {
         return;
     }
     setSidebarVisible(!m_sidebarVisible);
@@ -241,7 +278,7 @@ void MainWindow::setSidebarVisible(bool visible)
 {
     m_sidebarVisible = visible;
 
-    if (m_stack->currentWidget() == m_browser || m_fullScreen) {
+    if (m_stack->currentWidget() != m_multiView || m_fullScreen) {
         m_sidebarAnimation->stop();
         m_sidebar->hide();
         m_sidebar->setMinimumWidth(Config::kSidebarMinWidth);
@@ -425,7 +462,7 @@ void MainWindow::setFullScreenMode(bool fullscreen)
         showFullScreen();
     } else {
         statusBar()->show();
-        if (m_stack->currentWidget() == m_browser) {
+        if (m_stack->currentWidget() == m_browser || m_stack->currentWidget() == m_settingsPage) {
             m_navigation->show();
         } else {
             m_navigation->hide();

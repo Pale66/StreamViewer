@@ -18,6 +18,7 @@ class QPushButton;
 class QSplitter;
 class QStackedWidget;
 class QVariantAnimation;
+class SettingsPage;
 class SidebarToggleButton;
 
 class MainWindow final : public QMainWindow
@@ -42,6 +43,7 @@ private:
     void refreshBrowser();
     void showPlayerPage();
     void showFullBrowser();
+    void showSettingsPage();
     void toggleBrowser();
     void setSidebarVisible(bool visible);
     void syncSidebarInstant();
@@ -67,7 +69,10 @@ private:
     ChannelBrowserPage* m_browser = nullptr;
     ChannelBrowserPage* m_sidebar = nullptr;
     MultiViewPage* m_multiView = nullptr;
+    SettingsPage* m_settingsPage = nullptr;
     QPushButton* m_multiViewButton = nullptr;
+    QPushButton* m_channelsButton = nullptr;
+    QPushButton* m_settingsButton = nullptr;
     SidebarToggleButton* m_sidebarToggle = nullptr;
     QVariantAnimation* m_sidebarAnimation = nullptr;
     int m_sidebarWidth = 340;
