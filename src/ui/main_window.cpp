@@ -13,6 +13,7 @@
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QMessageBox>
+#include <QOpenGLWidget>
 #include <QPushButton>
 #include <QSplitter>
 #include <QStackedWidget>
@@ -94,6 +95,13 @@ void MainWindow::buildUi(const Config& config)
     layout->addWidget(m_contentSplitter, 1);
 
     setCentralWidget(central);
+
+    // The first QOpenGLWidget shown in a window makes Qt on Windows recreate
+    // the native top-level window to switch it to an own-DC window class. Keep
+    // a hidden one alive from the start so that switch happens before the
+    // window is shown, instead of flickering when the first stream is opened.
+    auto* openglWarmup = new QOpenGLWidget(central);
+    openglWarmup->hide();
 
     connect(m_browserButton, &QPushButton::clicked, this, &MainWindow::toggleBrowser);
     connect(m_multiViewButton, &QPushButton::clicked, this, &MainWindow::showPlayerPage);
