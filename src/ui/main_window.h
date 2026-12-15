@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QMainWindow>
+#include <QString>
 
 class ChannelCatalog;
 class AvatarService;
@@ -67,6 +68,7 @@ private:
     QPushButton* m_multiViewButton = nullptr;
     SidebarToggleButton* m_sidebarToggle = nullptr;
     QVariantAnimation* m_sidebarAnimation = nullptr;
+    QString m_configFilePath;
     int m_sidebarWidth = 340;
     int m_statusIntervalSeconds = 60;
     bool m_sidebarVisible = true;

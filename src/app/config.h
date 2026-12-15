@@ -5,13 +5,18 @@
 // Application configuration loaded from config.ini.
 //
 // The file is created with documented defaults on first start. Missing keys
-// fall back to the defaults below; unknown keys are preserved because the
-// existing file is never rewritten.
+// fall back to the defaults below; unknown keys are preserved when the sidebar
+// width is written back on exit.
 class Config
 {
 public:
+    static constexpr int kSidebarMinWidth = 36;
+    static constexpr int kSidebarDefaultWidth = 340;
+    static constexpr int kSidebarMaxWidth = 2000;
+
     struct Ui {
         int columns = 2;
+        int sidebarWidth = kSidebarDefaultWidth;
     };
     struct Preview {
         int intervalMs = 5000;
@@ -53,6 +58,9 @@ public:
     // Loads the configuration, creating the file with documented defaults
     // when it does not exist yet.
     static Config load(const QString& path);
+
+    // Writes the remembered sidebar width into the configuration file.
+    static bool saveSidebarWidth(const QString& path, int width);
 
     // config.ini next to the executable, or in %LOCALAPPDATA%\StreamViewer
     // when the application folder is not writable.

@@ -11,6 +11,7 @@
 #include "ui/multiview/multiview_page.h"
 #include "ui/sidebar_toggle_button.h"
 
+#include <QDebug>
 #include <QEasingCurve>
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -20,13 +21,12 @@
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QStatusBar>
+#include <QTimer>
 #include <QVBoxLayout>
 #include <QVariantAnimation>
 
 namespace {
 
-constexpr int kSidebarMinWidth = 36;
-constexpr int kSidebarDefaultWidth = 340;
 constexpr int kSidebarAnimationMs = 200;
 
 } // namespace
@@ -42,6 +42,7 @@ MainWindow::MainWindow(const Config& config, const PlatformRegistry& registry, C
     , m_avatarService(avatarService)
     , m_previewService(previewService)
 {
+    m_configFilePath = config.filePath;
     m_statusIntervalSeconds = config.status.intervalSeconds;
     buildUi(config);
     wireServices();
@@ -87,8 +88,9 @@ void MainWindow::buildUi(const Config& config)
     // It shares the services with the full page but keeps its own widget state.
     m_sidebar = new ChannelBrowserPage(m_registry, m_catalog, 1,
                                        ChannelBrowserPage::Mode::Sidebar, central);
-    m_sidebar->setMinimumWidth(kSidebarMinWidth);
-    m_sidebarWidth = kSidebarDefaultWidth;
+    m_sidebar->setMinimumWidth(Config::kSidebarMinWidth);
+    m_sidebarWidth = qBound(Config::kSidebarMinWidth, config.ui.sidebarWidth,
+                            Config::kSidebarMaxWidth);
 
     m_contentSplitter = new QSplitter(Qt::Horizontal, central);
     m_contentSplitter->setObjectName(QStringLiteral("contentSplitter"));
@@ -97,7 +99,7 @@ void MainWindow::buildUi(const Config& config)
     m_contentSplitter->addWidget(m_stack);
     m_contentSplitter->setStretchFactor(0, 0);
     m_contentSplitter->setStretchFactor(1, 1);
-    m_contentSplitter->setSizes({kSidebarDefaultWidth, 1000});
+    m_contentSplitter->setSizes({m_sidebarWidth, 1000});
     layout->addWidget(m_contentSplitter, 1);
 
     m_sidebarToggle = new SidebarToggleButton(m_multiView);
@@ -143,6 +145,9 @@ void MainWindow::buildUi(const Config& config)
     connect(m_multiView, &MultiViewPage::fullscreenRequested, this, &MainWindow::setFullScreenMode);
 
     showPlayerPage();
+    // Reapply once the window has its final geometry so a restored width is not
+    // scaled along with the placeholder splitter sizes above.
+    QTimer::singleShot(0, this, &MainWindow::syncSidebarInstant);
 }
 
 void MainWindow::wireServices()
@@ -217,7 +222,7 @@ void MainWindow::showFullBrowser()
     m_sidebarToggle->setAvailable(false);
     m_sidebarAnimation->stop();
     m_sidebar->hide();
-    m_sidebar->setMinimumWidth(kSidebarMinWidth);
+    m_sidebar->setMinimumWidth(Config::kSidebarMinWidth);
     m_sidebar->setMaximumWidth(QWIDGETSIZE_MAX);
     m_contentSplitter->setChildrenCollapsible(false);
     updatePreviewActivity();
@@ -238,7 +243,7 @@ void MainWindow::setSidebarVisible(bool visible)
     if (m_stack->currentWidget() == m_browser || m_fullScreen) {
         m_sidebarAnimation->stop();
         m_sidebar->hide();
-        m_sidebar->setMinimumWidth(kSidebarMinWidth);
+        m_sidebar->setMinimumWidth(Config::kSidebarMinWidth);
         m_sidebar->setMaximumWidth(QWIDGETSIZE_MAX);
         m_contentSplitter->setChildrenCollapsible(false);
         updatePreviewActivity();
@@ -280,7 +285,7 @@ void MainWindow::setSidebarVisible(bool visible)
 void MainWindow::syncSidebarInstant()
 {
     m_sidebarAnimation->stop();
-    m_sidebar->setMinimumWidth(kSidebarMinWidth);
+    m_sidebar->setMinimumWidth(Config::kSidebarMinWidth);
     m_sidebar->setMaximumWidth(QWIDGETSIZE_MAX);
     m_contentSplitter->setChildrenCollapsible(false);
 
@@ -294,8 +299,9 @@ void MainWindow::syncSidebarInstant()
         if (total <= 0) {
             total = m_contentSplitter->width();
         }
-        if (total > m_sidebarWidth) {
-            m_contentSplitter->setSizes({m_sidebarWidth, total - m_sidebarWidth});
+        if (total > 0) {
+            const int width = qBound(0, m_sidebarWidth, qMax(0, total - 1));
+            m_contentSplitter->setSizes({width, qMax(0, total - width)});
         }
     } else {
         m_sidebar->hide();
@@ -330,7 +336,7 @@ void MainWindow::applySidebarSplitterWidth(int width)
 
 void MainWindow::finishSidebarAnimation()
 {
-    m_sidebar->setMinimumWidth(kSidebarMinWidth);
+    m_sidebar->setMinimumWidth(Config::kSidebarMinWidth);
     m_sidebar->setMaximumWidth(QWIDGETSIZE_MAX);
     m_contentSplitter->setChildrenCollapsible(false);
 
@@ -411,7 +417,7 @@ void MainWindow::setFullScreenMode(bool fullscreen)
         m_sidebarToggle->setAvailable(false);
         m_sidebarAnimation->stop();
         m_sidebar->hide();
-        m_sidebar->setMinimumWidth(kSidebarMinWidth);
+        m_sidebar->setMinimumWidth(Config::kSidebarMinWidth);
         m_sidebar->setMaximumWidth(QWIDGETSIZE_MAX);
         m_contentSplitter->setChildrenCollapsible(false);
         updatePreviewActivity();
@@ -456,5 +462,9 @@ void MainWindow::prepareShutdown()
     }
     if (m_multiView) {
         m_multiView->closeAll();
+    }
+    if (!m_configFilePath.isEmpty()
+        && !Config::saveSidebarWidth(m_configFilePath, m_sidebarWidth)) {
+        qWarning("Could not save sidebar width to %s", qPrintable(m_configFilePath));
     }
 }

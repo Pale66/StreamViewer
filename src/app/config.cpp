@@ -86,6 +86,8 @@ Config Config::load(const QString& path)
     QSettings settings(path, QSettings::IniFormat);
 
     config.ui.columns = clampedInt(settings, QStringLiteral("ui/columns"), 2, 1, 10);
+    config.ui.sidebarWidth = clampedInt(settings, QStringLiteral("ui/sidebar_width"),
+                                        kSidebarDefaultWidth, kSidebarMinWidth, kSidebarMaxWidth);
     config.preview.intervalMs = clampedInt(settings, QStringLiteral("preview/interval_ms"), 5000, 500, 3600000);
     config.preview.concurrency = clampedInt(settings, QStringLiteral("preview/concurrency"), 3, 1, 8);
     config.preview.resolveTtlMinutes = clampedInt(settings, QStringLiteral("preview/resolve_ttl_minutes"), 3, 1, 60);
@@ -105,6 +107,19 @@ Config Config::load(const QString& path)
     }
 
     return config;
+}
+
+bool Config::saveSidebarWidth(const QString& path, int width)
+{
+    if (path.isEmpty()) {
+        return false;
+    }
+
+    QSettings settings(path, QSettings::IniFormat);
+    settings.setValue(QStringLiteral("ui/sidebar_width"),
+                      qBound(kSidebarMinWidth, width, kSidebarMaxWidth));
+    settings.sync();
+    return settings.status() == QSettings::NoError;
 }
 
 QString Config::ytdlpPath() const
@@ -151,6 +166,8 @@ QString Config::defaultFileContents()
         "[ui]\n"
         "; Channel browser column count.\n"
         "columns=2\n"
+        "; Remembered sidebar width in pixels; updated when the application closes.\n"
+        "sidebar_width=340\n"
         "\n"
         "[preview]\n"
         "; Preview refresh interval in milliseconds.\n"

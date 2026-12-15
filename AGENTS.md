@@ -128,7 +128,7 @@ Model these concepts separately: `Channel` (local ID, platform, canonical URL, p
 - Never use a channel ID as a player-session ID. The model must allow more than one session per channel later, even though v1 does not expose duplicate playback.
 - SQLite database at `%LOCALAPPDATA%\StreamViewer\channels.db`.
 - Versioned schema with migrations; store the schema version in the database.
-- Only the channel list and cached profile avatars are persisted.
+- Only the channel list and cached profile avatars are persisted in SQLite. The last sidebar width is persisted as `ui/sidebar_width` in `config.ini` and restored on launch.
 
 ## Configuration
 

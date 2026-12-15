@@ -16,6 +16,7 @@ private slots:
     void readsConfiguredValues();
     void clampsOutOfRangeValues();
     void preservesUnknownKeys();
+    void savesSidebarWidth();
     void resolvesExecutablePaths();
     void pathsPointAtAppData();
 };
@@ -32,6 +33,7 @@ void ConfigTest::createsFileWithDefaults()
     QVERIFY(QFile::exists(path));
     QCOMPARE(config.filePath, path);
     QCOMPARE(config.ui.columns, 2);
+    QCOMPARE(config.ui.sidebarWidth, 340);
     QCOMPARE(config.preview.intervalMs, 5000);
     QCOMPARE(config.preview.concurrency, 3);
     QCOMPARE(config.preview.resolveTtlMinutes, 3);
@@ -54,6 +56,7 @@ void ConfigTest::readsConfiguredValues()
     {
         QSettings settings(path, QSettings::IniFormat);
         settings.setValue(QStringLiteral("ui/columns"), 3);
+        settings.setValue(QStringLiteral("ui/sidebar_width"), 240);
         settings.setValue(QStringLiteral("preview/interval_ms"), 7500);
         settings.setValue(QStringLiteral("preview/concurrency"), 2);
         settings.setValue(QStringLiteral("preview/resolve_ttl_minutes"), 5);
@@ -70,6 +73,7 @@ void ConfigTest::readsConfiguredValues()
 
     const Config config = Config::load(path);
     QCOMPARE(config.ui.columns, 3);
+    QCOMPARE(config.ui.sidebarWidth, 240);
     QCOMPARE(config.preview.intervalMs, 7500);
     QCOMPARE(config.preview.concurrency, 2);
     QCOMPARE(config.preview.resolveTtlMinutes, 5);
@@ -92,6 +96,7 @@ void ConfigTest::clampsOutOfRangeValues()
     {
         QSettings settings(path, QSettings::IniFormat);
         settings.setValue(QStringLiteral("ui/columns"), 99);
+        settings.setValue(QStringLiteral("ui/sidebar_width"), 1);
         settings.setValue(QStringLiteral("preview/interval_ms"), 1);
         settings.setValue(QStringLiteral("preview/concurrency"), 0);
         settings.setValue(QStringLiteral("preview/resolve_ttl_minutes"), 1000);
@@ -105,6 +110,7 @@ void ConfigTest::clampsOutOfRangeValues()
 
     const Config config = Config::load(path);
     QCOMPARE(config.ui.columns, 10);
+    QCOMPARE(config.ui.sidebarWidth, 36);
     QCOMPARE(config.preview.intervalMs, 500);
     QCOMPARE(config.preview.concurrency, 1);
     QCOMPARE(config.preview.resolveTtlMinutes, 60);
@@ -132,6 +138,26 @@ void ConfigTest::preservesUnknownKeys()
 
     QSettings settings(path, QSettings::IniFormat);
     QCOMPARE(settings.value(QStringLiteral("custom/keep_me")).toString(), QStringLiteral("yes"));
+}
+
+void ConfigTest::savesSidebarWidth()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString path = directory.filePath(QStringLiteral("config.ini"));
+
+    {
+        QSettings settings(path, QSettings::IniFormat);
+        settings.setValue(QStringLiteral("custom/keep_me"), QStringLiteral("yes"));
+        settings.sync();
+    }
+
+    QVERIFY(Config::saveSidebarWidth(path, 128));
+
+    QSettings settings(path, QSettings::IniFormat);
+    QCOMPARE(settings.value(QStringLiteral("ui/sidebar_width")).toInt(), 128);
+    QCOMPARE(settings.value(QStringLiteral("custom/keep_me")).toString(), QStringLiteral("yes"));
+    QCOMPARE(Config::load(path).ui.sidebarWidth, 128);
 }
 
 void ConfigTest::resolvesExecutablePaths()
