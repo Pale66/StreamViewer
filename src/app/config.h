@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/dvr/dvr_types.h"
+
 #include <QHash>
 #include <QString>
 
@@ -32,6 +34,12 @@ public:
         QString defaultQuality = QStringLiteral("best");
         int staleUrlMinutes = 10;
     };
+    struct Dvr {
+        DvrMode mode = DvrMode::Off;
+        QString directory;
+        int windowMinutes = 0;
+        int diskLimitMb = 0;
+    };
     struct Network {
         QString cookiesFile;
     };
@@ -47,6 +55,7 @@ public:
     Status status;
     Media media;
     Playback playback;
+    Dvr dvr;
     Network network;
     Avatars avatars;
     Logging logging;
@@ -66,6 +75,10 @@ public:
     static QString appDataDir();
     static QString logsDir();
     static QString databasePath();
+
+    // Root for session DVR folders: the configured directory, or a dedicated
+    // folder under the system temporary directory when the setting is empty.
+    QString dvrRoot() const;
 
     // Resolved executable paths: explicit override, otherwise next to the
     // application executable.

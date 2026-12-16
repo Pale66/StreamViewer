@@ -89,6 +89,7 @@ private slots:
     void preservesUnknownKeys();
     void rejectsClosedDatabase();
     void resolvesExecutablePaths();
+    void resolvesDvrSettings();
     void pathsPointAtAppData();
 };
 
@@ -115,6 +116,10 @@ void ConfigTest::seedsDefaultsInEmptyDatabase()
     QCOMPARE(config.status.intervalSeconds, 60);
     QCOMPARE(config.playback.defaultQuality, QStringLiteral("best"));
     QCOMPARE(config.playback.staleUrlMinutes, 10);
+    QVERIFY(config.dvr.mode == DvrMode::Off);
+    QVERIFY(config.dvr.directory.isEmpty());
+    QCOMPARE(config.dvr.windowMinutes, 0);
+    QCOMPARE(config.dvr.diskLimitMb, 0);
     QCOMPARE(config.avatars.refreshHours, 24);
     QCOMPARE(config.logging.level, QStringLiteral("info"));
     QVERIFY(config.media.ytdlpPath.isEmpty());
@@ -153,6 +158,10 @@ void ConfigTest::readsAndWritesStoredValues()
     expected.media.ffmpegPath = QStringLiteral("C:/tools/ffmpeg.exe");
     expected.playback.defaultQuality = QStringLiteral("1080p60");
     expected.playback.staleUrlMinutes = 20;
+    expected.dvr.mode = DvrMode::Separate;
+    expected.dvr.directory = QStringLiteral("C:/temp/dvr");
+    expected.dvr.windowMinutes = 90;
+    expected.dvr.diskLimitMb = 4096;
     expected.network.cookiesFile = QStringLiteral("C:/cookies.txt");
     expected.avatars.refreshHours = 6;
     expected.logging.level = QStringLiteral("warn");
@@ -170,6 +179,10 @@ void ConfigTest::readsAndWritesStoredValues()
     QCOMPARE(loaded.media.ffmpegPath, QStringLiteral("C:/tools/ffmpeg.exe"));
     QCOMPARE(loaded.playback.defaultQuality, QStringLiteral("1080p60"));
     QCOMPARE(loaded.playback.staleUrlMinutes, 20);
+    QVERIFY(loaded.dvr.mode == DvrMode::Separate);
+    QCOMPARE(loaded.dvr.directory, QStringLiteral("C:/temp/dvr"));
+    QCOMPARE(loaded.dvr.windowMinutes, 90);
+    QCOMPARE(loaded.dvr.diskLimitMb, 4096);
     QCOMPARE(loaded.network.cookiesFile, QStringLiteral("C:/cookies.txt"));
     QCOMPARE(loaded.avatars.refreshHours, 6);
     QCOMPARE(loaded.logging.level, QStringLiteral("warn"));
@@ -187,6 +200,10 @@ void ConfigTest::clampsAndNormalizesValues()
     values.insert(QStringLiteral("media/ytdlp_path"), QStringLiteral("  C:/tools/yt-dlp.exe  "));
     values.insert(QStringLiteral("playback/default_quality"), QString());
     values.insert(QStringLiteral("playback/stale_url_minutes"), QStringLiteral("0"));
+    values.insert(QStringLiteral("dvr/mode"), QStringLiteral("  BUFFER "));
+    values.insert(QStringLiteral("dvr/directory"), QStringLiteral("  C:/temp/dvr  "));
+    values.insert(QStringLiteral("dvr/window_minutes"), QStringLiteral("-10"));
+    values.insert(QStringLiteral("dvr/disk_limit_mb"), QStringLiteral("999999999"));
     values.insert(QStringLiteral("avatars/refresh_hours"), QStringLiteral("0"));
     values.insert(QStringLiteral("logging/level"), QString());
 
@@ -200,11 +217,18 @@ void ConfigTest::clampsAndNormalizesValues()
     QCOMPARE(config.media.ytdlpPath, QStringLiteral("C:/tools/yt-dlp.exe"));
     QCOMPARE(config.playback.defaultQuality, QStringLiteral("best"));
     QCOMPARE(config.playback.staleUrlMinutes, 1);
+    QVERIFY(config.dvr.mode == DvrMode::Buffer);
+    QCOMPARE(config.dvr.directory, QStringLiteral("C:/temp/dvr"));
+    QCOMPARE(config.dvr.windowMinutes, 0);
+    QCOMPARE(config.dvr.diskLimitMb, 1048576);
     QCOMPARE(config.avatars.refreshHours, 1);
     QCOMPARE(config.logging.level, QStringLiteral("info"));
 
     values.insert(QStringLiteral("ui/columns"), QStringLiteral("not-a-number"));
     QCOMPARE(Config::fromValues(values).ui.columns, 2);
+
+    values.insert(QStringLiteral("dvr/mode"), QStringLiteral("recording-library"));
+    QVERIFY(Config::fromValues(values).dvr.mode == DvrMode::Off);
 
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
@@ -357,6 +381,21 @@ void ConfigTest::resolvesExecutablePaths()
     config.media.ffmpegPath = QStringLiteral("C:/tools/ffmpeg.exe");
     QCOMPARE(config.ytdlpPath(), QStringLiteral("C:/tools/yt-dlp.exe"));
     QCOMPARE(config.ffmpegPath(), QStringLiteral("C:/tools/ffmpeg.exe"));
+}
+
+void ConfigTest::resolvesDvrSettings()
+{
+    Config config;
+    QCOMPARE(config.dvrRoot(),
+             QDir(QDir::tempPath()).filePath(QStringLiteral("StreamViewer/dvr")));
+
+    config.dvr.directory = QStringLiteral("C:/capture/dvr/");
+    QCOMPARE(config.dvrRoot(), QDir::cleanPath(QStringLiteral("C:/capture/dvr/")));
+
+    config.dvr.mode = DvrMode::Buffer;
+    QCOMPARE(dvrModeToValue(config.dvr.mode), QStringLiteral("buffer"));
+    QVERIFY(dvrModeFromValue(QStringLiteral("separate")) == DvrMode::Separate);
+    QVERIFY(dvrModeFromValue(QStringLiteral("unknown")) == DvrMode::Off);
 }
 
 void ConfigTest::pathsPointAtAppData()

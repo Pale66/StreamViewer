@@ -96,6 +96,10 @@ Config Config::fromValues(const QHash<QString, QString>& values)
         config.playback.defaultQuality = QStringLiteral("best");
     }
     config.playback.staleUrlMinutes = clampedInt(values, QStringLiteral("playback/stale_url_minutes"), 10, 1, 1440);
+    config.dvr.mode = dvrModeFromValue(values.value(QStringLiteral("dvr/mode")));
+    config.dvr.directory = normalizedString(values, QStringLiteral("dvr/directory"));
+    config.dvr.windowMinutes = clampedInt(values, QStringLiteral("dvr/window_minutes"), 0, 0, 525600);
+    config.dvr.diskLimitMb = clampedInt(values, QStringLiteral("dvr/disk_limit_mb"), 0, 0, 1048576);
     config.network.cookiesFile = normalizedString(values, QStringLiteral("network/cookies_file"));
     config.avatars.refreshHours = clampedInt(values, QStringLiteral("avatars/refresh_hours"), 24, 1, 720);
     config.logging.level = values.value(QStringLiteral("logging/level")).trimmed().toLower();
@@ -129,6 +133,12 @@ QHash<QString, QString> Config::toValues(const Config& config)
     values.insert(QStringLiteral("playback/default_quality"), defaultQuality);
     values.insert(QStringLiteral("playback/stale_url_minutes"),
                   QString::number(qBound(1, config.playback.staleUrlMinutes, 1440)));
+    values.insert(QStringLiteral("dvr/mode"), dvrModeToValue(config.dvr.mode));
+    values.insert(QStringLiteral("dvr/directory"), config.dvr.directory.trimmed());
+    values.insert(QStringLiteral("dvr/window_minutes"),
+                  QString::number(qBound(0, config.dvr.windowMinutes, 525600)));
+    values.insert(QStringLiteral("dvr/disk_limit_mb"),
+                  QString::number(qBound(0, config.dvr.diskLimitMb, 1048576)));
     values.insert(QStringLiteral("network/cookies_file"), config.network.cookiesFile.trimmed());
     values.insert(QStringLiteral("avatars/refresh_hours"),
                   QString::number(qBound(1, config.avatars.refreshHours, 720)));
@@ -139,6 +149,15 @@ QHash<QString, QString> Config::toValues(const Config& config)
     }
     values.insert(QStringLiteral("logging/level"), level);
     return values;
+}
+
+QString Config::dvrRoot() const
+{
+    const QString configured = dvr.directory.trimmed();
+    if (!configured.isEmpty()) {
+        return QDir::cleanPath(configured);
+    }
+    return QDir(QDir::tempPath()).filePath(QStringLiteral("StreamViewer/dvr"));
 }
 
 QString Config::ytdlpPath() const
