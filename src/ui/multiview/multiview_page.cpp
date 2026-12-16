@@ -1,10 +1,13 @@
 #include "ui/multiview/multiview_page.h"
 
 #include "core/player/player_manager.h"
+#include "core/player/player_session.h"
 #include "ui/multiview/layout_view.h"
 #include "ui/multiview/pane_widget.h"
 
 #include <QVBoxLayout>
+
+#include <utility>
 
 MultiViewPage::MultiViewPage(PlayerManager& manager, QWidget* parent)
     : QWidget(parent)
@@ -16,6 +19,26 @@ MultiViewPage::MultiViewPage(PlayerManager& manager, QWidget* parent)
 
     m_layout = new LayoutView(this);
     layout->addWidget(m_layout, 1);
+
+    // A channel that already has a pane is focused on drop, not duplicated.
+    m_layout->setChannelInsertValidator([this](qint64 channelId) {
+        if (m_closing || channelId <= 0) {
+            return false;
+        }
+        const QStringList sessionIds = m_manager.sessionIds();
+        for (const QString& sessionId : sessionIds) {
+            if (!m_panes.contains(sessionId)) {
+                continue;
+            }
+            const PlayerSession* session = m_manager.session(sessionId);
+            if (session && session->channel.id == channelId) {
+                return false;
+            }
+        }
+        return true;
+    });
+    connect(m_layout, &LayoutView::channelDropRequested, this,
+            &MultiViewPage::channelDropRequested);
 
     connect(&m_manager, &PlayerManager::sessionStateChanged, this, &MultiViewPage::refreshPane);
     connect(&m_manager, &PlayerManager::sessionStreamChanged, this, &MultiViewPage::refreshPane);
@@ -47,6 +70,25 @@ QString MultiViewPage::openChannel(const Channel& channel)
     return result.sessionId;
 }
 
+QString MultiViewPage::openChannelAt(const Channel& channel, const QString& targetSessionId,
+                                     LayoutTree::Side side)
+{
+    if (m_closing || !m_layout || !m_layout->canInsertAt(targetSessionId)) {
+        return {};
+    }
+
+    const OpenSessionResult result = m_manager.openChannel(channel);
+    if (result.created) {
+        addPaneForSessionAt(result.sessionId, targetSessionId, side);
+    } else if (!m_closing) {
+        if (m_focusMode != FocusMode::None) {
+            setFocusMode(FocusMode::None, QString());
+        }
+        m_layout->setActiveSession(result.sessionId);
+    }
+    return result.sessionId;
+}
+
 void MultiViewPage::closeAll()
 {
     m_closing = true;
@@ -62,6 +104,21 @@ void MultiViewPage::closeAll()
     }
 }
 
+PaneWidget* MultiViewPage::createPane(const QString& sessionId)
+{
+    auto* pane = new PaneWidget(sessionId, m_manager, m_layout);
+    connect(pane, &PaneWidget::activated, this, [this](const QString& id) {
+        m_layout->setActiveSession(id);
+        m_manager.activate(id);
+    });
+    connect(pane, &PaneWidget::disconnectRequested, this, [this](const QString& id) {
+        m_manager.closeSession(id);
+    });
+    connect(pane, &PaneWidget::maximizeRequested, this, &MultiViewPage::toggleMaximize);
+    connect(pane, &PaneWidget::fullscreenRequested, this, &MultiViewPage::toggleFullscreen);
+    return pane;
+}
+
 void MultiViewPage::addPaneForSession(const QString& sessionId)
 {
     if (m_panes.contains(sessionId) || m_closing) {
@@ -73,19 +130,38 @@ void MultiViewPage::addPaneForSession(const QString& sessionId)
         setFocusMode(FocusMode::None, QString());
     }
 
-    auto* pane = new PaneWidget(sessionId, m_manager, m_layout);
-    connect(pane, &PaneWidget::activated, this, [this](const QString& id) {
-        m_layout->setActiveSession(id);
-        m_manager.activate(id);
-    });
-    connect(pane, &PaneWidget::disconnectRequested, this, [this](const QString& id) {
-        m_manager.closeSession(id);
-    });
-    connect(pane, &PaneWidget::maximizeRequested, this, &MultiViewPage::toggleMaximize);
-    connect(pane, &PaneWidget::fullscreenRequested, this, &MultiViewPage::toggleFullscreen);
+    PaneWidget* pane = createPane(sessionId);
+    if (m_layout->addPane(sessionId, pane)) {
+        m_panes.insert(sessionId, pane);
+    } else {
+        delete pane;
+    }
+}
 
-    m_panes.insert(sessionId, pane);
-    m_layout->addPane(sessionId, pane);
+void MultiViewPage::addPaneForSessionAt(const QString& sessionId, const QString& targetSessionId,
+                                        LayoutTree::Side side)
+{
+    if (m_panes.contains(sessionId) || m_closing) {
+        return;
+    }
+
+    // A successful drop leaves a focused view so the new split is visible.
+    if (m_focusMode != FocusMode::None) {
+        setFocusMode(FocusMode::None, QString());
+    }
+
+    PaneWidget* pane = createPane(sessionId);
+    bool placed = m_layout->addPaneAt(sessionId, pane, targetSessionId, side);
+    if (!placed) {
+        // The target disappeared between validation and insertion. Fall back
+        // to the normal placement rather than leaving the session without a pane.
+        placed = m_layout->addPane(sessionId, pane);
+    }
+    if (placed) {
+        m_panes.insert(sessionId, pane);
+    } else {
+        delete pane;
+    }
 }
 
 void MultiViewPage::onSessionRemoved(const QString& sessionId)

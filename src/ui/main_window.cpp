@@ -162,6 +162,14 @@ void MainWindow::buildUi(const Config& config)
     }
     connect(m_sidebar, &ChannelBrowserPage::expandRequested, this, &MainWindow::showFullBrowser);
     connect(m_multiView, &MultiViewPage::fullscreenRequested, this, &MainWindow::setFullScreenMode);
+    connect(m_multiView, &MultiViewPage::channelDropRequested, this,
+            [this](qint64 channelId, const QString& targetSessionId, LayoutTree::Side side) {
+                const Channel* channel = m_catalog.find(channelId);
+                if (!channel) {
+                    return;
+                }
+                m_multiView->openChannelAt(*channel, targetSessionId, side);
+            });
 
     showPlayerPage();
     // Reapply once the window has its final geometry so a restored width is not

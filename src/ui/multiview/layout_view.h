@@ -5,7 +5,15 @@
 #include <QHash>
 #include <QWidget>
 
+#include <functional>
+#include <optional>
+
 class PaneWidget;
+class QDragEnterEvent;
+class QDragLeaveEvent;
+class QDragMoveEvent;
+class QDropEvent;
+class QMimeData;
 
 // Stable container for all multi-view panes. Pane widgets are created once and
 // never reparented; only their geometry changes when the tree changes.
@@ -16,7 +24,20 @@ class LayoutView final : public QWidget
 public:
     explicit LayoutView(QWidget* parent = nullptr);
 
-    void addPane(const QString& sessionId, PaneWidget* pane);
+    // Adds a pane using the normal split of the active pane. Returns false if
+    // the pane or session is already attached.
+    bool addPane(const QString& sessionId, PaneWidget* pane);
+    // Adds a pane on the requested side of an existing pane. The rest of the
+    // tree is untouched; only geometry changes.
+    bool addPaneAt(const QString& sessionId, PaneWidget* pane, const QString& targetSessionId,
+                   LayoutTree::Side side);
+    // True when a drop could currently target this session. In a focus mode
+    // only the focused, visible pane is a valid target.
+    bool canInsertAt(const QString& targetSessionId) const;
+    // Supplied by the owner to say whether a channel still needs a new pane.
+    // False hides the insertion highlight but still allows the drop to focus
+    // an already-open channel instead of duplicating it.
+    void setChannelInsertValidator(std::function<bool(qint64)> validator);
     void removePane(const QString& sessionId);
     void clearPanes();
 
@@ -33,6 +54,11 @@ public:
 
     const LayoutTree& tree() const { return m_tree; }
 
+signals:
+    // Emitted after a valid sidebar channel is dropped on a pane. The receiver
+    // creates or focuses the session and then inserts the pane at the side.
+    void channelDropRequested(qint64 channelId, const QString& targetSessionId, LayoutTree::Side side);
+
 protected:
     void paintEvent(QPaintEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
@@ -40,16 +66,27 @@ protected:
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
     void leaveEvent(QEvent* event) override;
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dragMoveEvent(QDragMoveEvent* event) override;
+    void dragLeaveEvent(QDragLeaveEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
 
 private:
     void relayout();
     void updateCursor(const QPoint& position);
     const LayoutTree::SplitLine* hitTest(const QPoint& position) const;
+    bool decodeDropChannel(const QMimeData* mimeData, qint64* channelId) const;
+    bool updateDropPreview(qint64 channelId, const QPointF& position);
+    void clearDropPreview();
 
     LayoutTree m_tree;
     QHash<QString, PaneWidget*> m_panes;
     QString m_activeSession;
     QString m_focusedSession;
+    std::function<bool(qint64)> m_channelInsertValidator;
+    QWidget* m_dropIndicator = nullptr;
+    QString m_dropTargetSession;
+    std::optional<LayoutTree::Side> m_dropSide;
     QList<LayoutTree::SplitLine> m_splitLines;
     bool m_dragging = false;
     bool m_hoveringHandle = false;

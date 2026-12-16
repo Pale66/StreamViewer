@@ -1,7 +1,13 @@
 #include "ui/multiview/layout_view.h"
 
+#include "core/channel/channel_drag.h"
 #include "ui/multiview/pane_widget.h"
 
+#include <QDragEnterEvent>
+#include <QDragLeaveEvent>
+#include <QDragMoveEvent>
+#include <QDropEvent>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QPaintEvent>
 #include <QPainter>
@@ -9,23 +15,71 @@
 
 #include <utility>
 
+namespace {
+
+// Non-interactive overlay showing the half of the target pane the new pane
+// will occupy. It is raised above panes only during a channel drag.
+class DropIndicator final : public QWidget
+{
+public:
+    explicit DropIndicator(QWidget* parent)
+        : QWidget(parent)
+    {
+        setAttribute(Qt::WA_TransparentForMouseEvents, true);
+        setAttribute(Qt::WA_NoSystemBackground, true);
+        setAutoFillBackground(false);
+    }
+
+protected:
+    void paintEvent(QPaintEvent* event) override
+    {
+        Q_UNUSED(event);
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        const QRectF area = QRectF(rect()).adjusted(1.5, 1.5, -1.5, -1.5);
+        if (area.isEmpty()) {
+            return;
+        }
+        painter.setPen(QPen(QColor(61, 126, 255), 2.0));
+        painter.setBrush(QColor(61, 126, 255, 72));
+        painter.drawRoundedRect(area, 5.0, 5.0);
+    }
+};
+
+QRectF dropPreviewRect(const QRectF& pane, LayoutTree::Side side)
+{
+    switch (side) {
+    case LayoutTree::Side::Left:
+        return QRectF(pane.left(), pane.top(), pane.width() / 2.0, pane.height());
+    case LayoutTree::Side::Right:
+        return QRectF(pane.center().x(), pane.top(), pane.width() / 2.0, pane.height());
+    case LayoutTree::Side::Top:
+        return QRectF(pane.left(), pane.top(), pane.width(), pane.height() / 2.0);
+    case LayoutTree::Side::Bottom:
+        return QRectF(pane.left(), pane.center().y(), pane.width(), pane.height() / 2.0);
+    }
+    return pane;
+}
+
+} // namespace
+
 LayoutView::LayoutView(QWidget* parent)
     : QWidget(parent)
 {
     setMouseTracking(true);
     setAutoFillBackground(true);
     setMinimumSize(320, 200);
+    setAcceptDrops(true);
+
+    m_dropIndicator = new DropIndicator(this);
+    m_dropIndicator->hide();
 }
 
-void LayoutView::addPane(const QString& sessionId, PaneWidget* pane)
+bool LayoutView::addPane(const QString& sessionId, PaneWidget* pane)
 {
-    if (!pane || m_panes.contains(sessionId)) {
-        return;
+    if (!pane || m_panes.contains(sessionId) || m_tree.contains(sessionId)) {
+        return false;
     }
-
-    pane->setParent(this);
-    pane->show();
-    m_panes.insert(sessionId, pane);
 
     if (m_tree.isEmpty()) {
         m_tree.setRootSession(sessionId);
@@ -40,13 +94,51 @@ void LayoutView::addPane(const QString& sessionId, PaneWidget* pane)
             ? LayoutTree::Orientation::Horizontal
             : LayoutTree::Orientation::Vertical;
         if (!m_tree.split(target, sessionId, orientation)) {
-            return;
+            return false;
         }
     }
+
+    pane->setParent(this);
+    pane->show();
+    m_panes.insert(sessionId, pane);
 
     setActiveSession(sessionId);
     relayout();
     update();
+    return true;
+}
+
+bool LayoutView::addPaneAt(const QString& sessionId, PaneWidget* pane, const QString& targetSessionId,
+                           LayoutTree::Side side)
+{
+    if (!pane || m_panes.contains(sessionId) || !m_tree.contains(targetSessionId)) {
+        return false;
+    }
+    if (!m_tree.splitAt(targetSessionId, sessionId, side)) {
+        return false;
+    }
+
+    pane->setParent(this);
+    pane->show();
+    m_panes.insert(sessionId, pane);
+
+    setActiveSession(sessionId);
+    relayout();
+    update();
+    return true;
+}
+
+bool LayoutView::canInsertAt(const QString& targetSessionId) const
+{
+    if (targetSessionId.isEmpty() || !m_tree.contains(targetSessionId) || !m_panes.contains(targetSessionId)) {
+        return false;
+    }
+    return m_focusedSession.isEmpty() || m_focusedSession == targetSessionId;
+}
+
+void LayoutView::setChannelInsertValidator(std::function<bool(qint64)> validator)
+{
+    m_channelInsertValidator = std::move(validator);
 }
 
 void LayoutView::removePane(const QString& sessionId)
@@ -78,6 +170,7 @@ void LayoutView::removePane(const QString& sessionId)
 
 void LayoutView::clearPanes()
 {
+    clearDropPreview();
     const auto panes = m_panes;
     m_panes.clear();
     m_tree.clear();
@@ -106,6 +199,9 @@ void LayoutView::setActiveSession(const QString& sessionId)
             active->setActive(true);
             active->raise();
         }
+        if (m_dropIndicator && m_dropIndicator->isVisible()) {
+            m_dropIndicator->raise();
+        }
         return;
     }
 
@@ -117,6 +213,9 @@ void LayoutView::setActiveSession(const QString& sessionId)
     if (PaneWidget* active = m_panes.value(sessionId)) {
         active->setActive(true);
         active->raise();
+    }
+    if (m_dropIndicator && m_dropIndicator->isVisible()) {
+        m_dropIndicator->raise();
     }
     update();
 }
@@ -252,8 +351,158 @@ void LayoutView::leaveEvent(QEvent* event)
     QWidget::leaveEvent(event);
 }
 
+bool LayoutView::decodeDropChannel(const QMimeData* mimeData, qint64* channelId) const
+{
+    if (!mimeData || !mimeData->hasFormat(channel_drag::kMimeType)) {
+        return false;
+    }
+
+    qint64 decoded = 0;
+    if (!channel_drag::decodeChannelId(mimeData->data(channel_drag::kMimeType), &decoded)) {
+        return false;
+    }
+    if (channelId) {
+        *channelId = decoded;
+    }
+    return true;
+}
+
+bool LayoutView::updateDropPreview(qint64 channelId, const QPointF& position)
+{
+    Q_UNUSED(channelId);
+    if (m_tree.isEmpty()) {
+        clearDropPreview();
+        return false;
+    }
+
+    QString target;
+    QRectF targetRect;
+
+    if (!m_focusedSession.isEmpty()) {
+        if (!m_panes.contains(m_focusedSession) || !m_tree.contains(m_focusedSession)) {
+            clearDropPreview();
+            return false;
+        }
+        target = m_focusedSession;
+        targetRect = QRectF(rect());
+        if (!targetRect.contains(position)) {
+            clearDropPreview();
+            return false;
+        }
+    } else {
+        const QStringList sessions = m_tree.sessions();
+        for (const QString& sessionId : sessions) {
+            if (!m_panes.contains(sessionId)) {
+                continue;
+            }
+            const QRectF paneRect = m_tree.rectFor(sessionId, QRectF(rect()));
+            if (paneRect.contains(position)) {
+                target = sessionId;
+                targetRect = paneRect;
+                break;
+            }
+        }
+    }
+
+    if (target.isEmpty()) {
+        clearDropPreview();
+        return false;
+    }
+
+    const std::optional<LayoutTree::Side> side = LayoutTree::sideForPoint(targetRect, position);
+    if (!side) {
+        clearDropPreview();
+        return false;
+    }
+
+    m_dropTargetSession = target;
+    m_dropSide = side;
+
+    // An already-open channel still accepts the drop (to focus its pane) but
+    // must not suggest that a new split will be created.
+    if (m_channelInsertValidator && !m_channelInsertValidator(channelId)) {
+        m_dropIndicator->hide();
+        return true;
+    }
+
+    const QRectF preview = dropPreviewRect(targetRect, *side).adjusted(2.0, 2.0, -2.0, -2.0);
+    if (preview.isEmpty()) {
+        clearDropPreview();
+        return false;
+    }
+
+    m_dropIndicator->setGeometry(preview.toAlignedRect());
+    m_dropIndicator->show();
+    m_dropIndicator->raise();
+    return true;
+}
+
+void LayoutView::clearDropPreview()
+{
+    if (m_dropIndicator) {
+        m_dropIndicator->hide();
+    }
+    m_dropTargetSession.clear();
+    m_dropSide.reset();
+}
+
+void LayoutView::dragEnterEvent(QDragEnterEvent* event)
+{
+    qint64 channelId = 0;
+    if (!decodeDropChannel(event->mimeData(), &channelId) || m_tree.isEmpty()) {
+        clearDropPreview();
+        event->ignore();
+        return;
+    }
+
+    // Accepting the enter keeps LayoutView as the drop target so moves keep
+    // arriving even if the pointer starts in a splitter gap.
+    updateDropPreview(channelId, event->position());
+    event->acceptProposedAction();
+}
+
+void LayoutView::dragMoveEvent(QDragMoveEvent* event)
+{
+    qint64 channelId = 0;
+    if (!decodeDropChannel(event->mimeData(), &channelId)
+        || !updateDropPreview(channelId, event->position())) {
+        clearDropPreview();
+        event->ignore();
+        return;
+    }
+    event->acceptProposedAction();
+}
+
+void LayoutView::dragLeaveEvent(QDragLeaveEvent* event)
+{
+    clearDropPreview();
+    event->accept();
+}
+
+void LayoutView::dropEvent(QDropEvent* event)
+{
+    qint64 channelId = 0;
+    if (!decodeDropChannel(event->mimeData(), &channelId)
+        || !updateDropPreview(channelId, event->position()) || m_dropTargetSession.isEmpty()
+        || !m_dropSide) {
+        clearDropPreview();
+        event->ignore();
+        return;
+    }
+
+    const QString targetSessionId = m_dropTargetSession;
+    const LayoutTree::Side side = *m_dropSide;
+    clearDropPreview();
+
+    event->setDropAction(Qt::CopyAction);
+    event->accept();
+    emit channelDropRequested(channelId, targetSessionId, side);
+}
+
 void LayoutView::relayout()
 {
+    clearDropPreview();
+
     if (!m_focusedSession.isEmpty()
         && (!m_panes.contains(m_focusedSession) || !m_tree.contains(m_focusedSession))) {
         m_focusedSession.clear();
