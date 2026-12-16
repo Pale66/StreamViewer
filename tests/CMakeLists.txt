@@ -20,6 +20,7 @@ set(STREAMVIEWER_TESTS
     test_image
     test_avatar
     test_player_manager
+    test_dvr
     test_live_time
 )
 

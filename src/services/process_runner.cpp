@@ -106,10 +106,21 @@ QString ProcessRunner::run(const QString& program, const QStringList& arguments,
     job->id = QStringLiteral("job_%1").arg(m_nextJobNumber++);
     job->program = program;
     job->arguments = arguments;
-    job->timeoutMs = timeoutMs > 0 ? timeoutMs : 60000;
+    job->timeoutMs = timeoutMs > 0 ? timeoutMs : 0;
 
     m_jobs.insert(job->id, job);
-    startJob(job);
+    // Start on the next event-loop turn so callers can record the returned job
+    // id before a synchronous start failure emits finished().
+    QTimer::singleShot(0, this, [this, job]() {
+        if (job->finalized) {
+            return;
+        }
+        if (job->cancelled) {
+            finalize(job);
+            return;
+        }
+        startJob(job);
+    });
     return job->id;
 }
 
@@ -169,17 +180,19 @@ void ProcessRunner::startJob(Job* job)
                 finalize(job);
             });
 
-    auto* timeout = new QTimer(this);
-    job->timeout = timeout;
-    timeout->setSingleShot(true);
-    connect(timeout, &QTimer::timeout, this, [this, job]() {
-        if (job->finalized) {
-            return;
-        }
-        job->timedOut = true;
-        killTree(job);
-    });
-    timeout->start(job->timeoutMs);
+    if (job->timeoutMs > 0) {
+        auto* timeout = new QTimer(this);
+        job->timeout = timeout;
+        timeout->setSingleShot(true);
+        connect(timeout, &QTimer::timeout, this, [this, job]() {
+            if (job->finalized) {
+                return;
+            }
+            job->timedOut = true;
+            killTree(job);
+        });
+        timeout->start(job->timeoutMs);
+    }
 
     process->start();
 }

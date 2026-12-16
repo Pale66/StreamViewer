@@ -39,6 +39,7 @@ private slots:
     void liveStartFallsBackToTimestamp();
     void liveStartIgnoresUnavailableStart();
     void stalenessUsesExtractionTime();
+    void capturesSelectedFormatsForRecording();
 };
 
 void QualityTest::groupsFormatsByResolutionAndFrameRate()
@@ -242,6 +243,60 @@ void QualityTest::stalenessUsesExtractionTime()
 
     stream.extractedAt = now.addSecs(-60);
     QVERIFY(isStreamUrlStale(stream, 1, now));
+}
+
+void QualityTest::capturesSelectedFormatsForRecording()
+{
+    QJsonObject headers;
+    headers.insert(QStringLiteral("User-Agent"), QStringLiteral("StreamViewer/1.0"));
+    headers.insert(QStringLiteral("Referer"), QStringLiteral("https://player.example/watch"));
+
+    QJsonObject video;
+    video.insert(QStringLiteral("url"), QStringLiteral("https://cdn.example/video.m3u8"));
+    video.insert(QStringLiteral("vcodec"), QStringLiteral("h264"));
+    video.insert(QStringLiteral("acodec"), QStringLiteral("none"));
+    video.insert(QStringLiteral("http_headers"), headers);
+
+    QJsonObject audio;
+    audio.insert(QStringLiteral("url"), QStringLiteral("https://cdn.example/audio.m3u8"));
+    audio.insert(QStringLiteral("vcodec"), QStringLiteral("none"));
+    audio.insert(QStringLiteral("acodec"), QStringLiteral("aac"));
+
+    QJsonObject root;
+    root.insert(QStringLiteral("is_live"), true);
+    root.insert(QStringLiteral("webpage_url"), QStringLiteral("https://www.youtube.com/watch?v=live123"));
+    root.insert(QStringLiteral("formats"), QJsonArray {format(1080, 60.0, 6000)});
+    root.insert(QStringLiteral("requested_formats"), QJsonArray {video, audio});
+
+    const StreamParseResult parsed = parseYtdlpJson(
+        QJsonDocument(root).toJson(), QStringLiteral("https://www.youtube.com/@channel/live"), true,
+        QStringLiteral("best"));
+    QVERIFY2(parsed.ok, qPrintable(parsed.error));
+    QCOMPARE(parsed.stream.recordingInputs.size(), 2);
+    QCOMPARE(parsed.stream.recordingInputs.at(0).url, QStringLiteral("https://cdn.example/video.m3u8"));
+    QVERIFY(parsed.stream.recordingInputs.at(0).hasVideo);
+    QVERIFY(!parsed.stream.recordingInputs.at(0).hasAudio);
+    QCOMPARE(parsed.stream.recordingInputs.at(0).httpHeaders.value(QStringLiteral("User-Agent")),
+             QStringLiteral("StreamViewer/1.0"));
+    QCOMPARE(parsed.stream.recordingInputs.at(0).httpHeaders.value(QStringLiteral("Referer")),
+             QStringLiteral("https://player.example/watch"));
+    QCOMPARE(parsed.stream.recordingInputs.at(1).url, QStringLiteral("https://cdn.example/audio.m3u8"));
+    QVERIFY(!parsed.stream.recordingInputs.at(1).hasVideo);
+    QVERIFY(parsed.stream.recordingInputs.at(1).hasAudio);
+
+    // A single combined format is captured directly from the root object.
+    QJsonObject combined;
+    combined.insert(QStringLiteral("is_live"), true);
+    combined.insert(QStringLiteral("url"), QStringLiteral("https://cdn.example/combined.ts"));
+    combined.insert(QStringLiteral("vcodec"), QStringLiteral("h264"));
+    combined.insert(QStringLiteral("acodec"), QStringLiteral("aac"));
+    const StreamParseResult single = parseYtdlpJson(
+        QJsonDocument(combined).toJson(), QStringLiteral("https://example/channel"), false,
+        QStringLiteral("best"));
+    QVERIFY2(single.ok, qPrintable(single.error));
+    QCOMPARE(single.stream.recordingInputs.size(), 1);
+    QVERIFY(single.stream.recordingInputs.first().hasVideo);
+    QVERIFY(single.stream.recordingInputs.first().hasAudio);
 }
 
 QTEST_GUILESS_MAIN(QualityTest)

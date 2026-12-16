@@ -282,12 +282,40 @@ StreamParseResult parseYtdlpJson(const QByteArray& json,
         stream.qualityId = QStringLiteral("best");
     }
 
-    QString directUrl = object.value(QStringLiteral("url")).toString();
-    if (directUrl.isEmpty()) {
-        const QJsonArray requested = object.value(QStringLiteral("requested_formats")).toArray();
-        if (requested.size() == 1 && requested.first().isObject()) {
-            directUrl = requested.first().toObject().value(QStringLiteral("url")).toString();
+    const QJsonArray requested = object.value(QStringLiteral("requested_formats")).toArray();
+    QList<QJsonObject> selectedFormats;
+    for (const QJsonValue& value : requested) {
+        if (value.isObject()) {
+            selectedFormats.append(value.toObject());
         }
+    }
+    if (selectedFormats.isEmpty()) {
+        selectedFormats.append(object);
+    }
+
+    for (const QJsonObject& format : std::as_const(selectedFormats)) {
+        MediaInput input;
+        input.url = format.value(QStringLiteral("url")).toString();
+        if (input.url.isEmpty()) {
+            continue;
+        }
+        const QJsonObject headers = format.value(QStringLiteral("http_headers")).toObject();
+        for (auto iterator = headers.constBegin(); iterator != headers.constEnd(); ++iterator) {
+            const QString headerValue = iterator.value().toString();
+            if (!headerValue.isEmpty()) {
+                input.httpHeaders.insert(iterator.key(), headerValue);
+            }
+        }
+        const QJsonValue videoValue = format.value(QStringLiteral("vcodec"));
+        const QJsonValue audioValue = format.value(QStringLiteral("acodec"));
+        input.hasVideo = videoValue.isUndefined() || videoValue.toString() != QStringLiteral("none");
+        input.hasAudio = audioValue.isUndefined() || audioValue.toString() != QStringLiteral("none");
+        stream.recordingInputs.append(input);
+    }
+
+    QString directUrl = object.value(QStringLiteral("url")).toString();
+    if (directUrl.isEmpty() && requested.size() == 1 && requested.first().isObject()) {
+        directUrl = requested.first().toObject().value(QStringLiteral("url")).toString();
     }
 
     if (!preferPagePlayback && !directUrl.isEmpty()) {

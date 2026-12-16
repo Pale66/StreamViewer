@@ -31,7 +31,8 @@ public:
     ~ProcessRunner() override;
 
     // Returns a job id. Exactly one finished() signal is emitted for it unless
-    // the runner is destroyed first.
+    // the runner is destroyed first. A timeoutMs of zero or less means no
+    // overall timeout; long-running services apply their own watchdogs.
     QString run(const QString& program, const QStringList& arguments, int timeoutMs);
 
     void cancel(const QString& jobId);

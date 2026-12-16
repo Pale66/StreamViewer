@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QDateTime>
+#include <QHash>
 #include <QJsonArray>
 #include <QList>
 #include <QString>
@@ -19,6 +20,17 @@ struct QualityOption
     bool isValid() const { return best || height > 0; }
 };
 
+// One selected media URL and the headers needed to request it. A stream may
+// need two inputs (video-only and audio-only); the DVR recorder copies them
+// into one local recording without contacting the platform separately.
+struct MediaInput
+{
+    QString url;
+    QHash<QString, QString> httpHeaders;
+    bool hasVideo = true;
+    bool hasAudio = true;
+};
+
 // Extracted stream information for one playback attempt.
 struct StreamInfo
 {
@@ -33,6 +45,7 @@ struct StreamInfo
     QDateTime extractedAt;
     QList<QualityOption> qualities;
     QString qualityId = QStringLiteral("best");
+    QList<MediaInput> recordingInputs;
 };
 
 struct StreamParseResult
