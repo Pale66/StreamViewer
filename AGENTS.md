@@ -157,6 +157,7 @@ Model these concepts separately: `Channel` (local ID, platform, canonical URL, p
 
 ## Testing
 
+- Do not test UI/UX yourself with simulated mouse or keyboard input, including scripted cursor movement, clicks, or synthetic input events. Ask the user to verify interactive UI behavior manually.
 - Framework: Qt Test. Tests are separate CMake targets and are not shipped in the package.
 - Cover URL recognition and channel identity parsing per platform, avatar lookup sources and persistence, sorting (online first, then case-insensitive name, then platform/ID), duplicate detection, quality mapping, layout-tree operations (split, remove, collapse, ratios, rectangle computation), staleness policy, settings persistence and legacy configuration migration, and database migrations.
 - Test `PlayerManager` against an `IPlayerBackend` fake. The real libmpv backend is exercised through integration, not unit tests.
