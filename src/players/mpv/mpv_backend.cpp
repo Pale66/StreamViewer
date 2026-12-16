@@ -66,6 +66,7 @@ MpvBackend::MpvBackend(QString ytdlpPath, QString cookiesFile, QObject* parent)
     }
 
     mpv_set_property_string(m_mpv, "pause", "yes");
+    mpv_observe_property(m_mpv, 0, "time-pos", MPV_FORMAT_DOUBLE);
     m_thread = std::thread(&MpvBackend::threadLoop, this);
 }
 
@@ -75,6 +76,17 @@ MpvBackend::~MpvBackend()
 }
 
 void MpvBackend::load(const QString& url, bool useYtdl, const QString& formatSelector)
+{
+    loadInternal(url, useYtdl, formatSelector, -1.0);
+}
+
+void MpvBackend::loadFromRecording(const QString& url, double startSeconds)
+{
+    loadInternal(url, false, QString(), startSeconds);
+}
+
+void MpvBackend::loadInternal(const QString& url, bool useYtdl, const QString& formatSelector,
+                              double startSeconds)
 {
     if (!m_mpv) {
         postError(QStringLiteral("The mpv instance is not available."));
@@ -89,7 +101,10 @@ void MpvBackend::load(const QString& url, bool useYtdl, const QString& formatSel
     }
 
     m_loadingFile = true;
+    m_position = -1.0;
     setPropertyString("pause", QStringLiteral("no"));
+    setPropertyString("start", startSeconds > 0.0 ? QString::number(startSeconds, 'f', 3)
+                                                  : QStringLiteral("none"));
 
     QByteArray urlBytes = url.toUtf8();
     QByteArray commandName = QByteArrayLiteral("loadfile");
@@ -101,6 +116,26 @@ void MpvBackend::load(const QString& url, bool useYtdl, const QString& formatSel
         postError(QStringLiteral("Could not load the stream: %1").arg(errorText(result)));
         postState(PlaybackState::Error);
     }
+}
+
+void MpvBackend::seek(double seconds)
+{
+    if (!m_mpv || seconds < 0.0) {
+        return;
+    }
+    const QByteArray target = QString::number(seconds, 'f', 3).toUtf8();
+    const QByteArray commandName = QByteArrayLiteral("seek");
+    const QByteArray flags = QByteArrayLiteral("absolute+exact");
+    const char* arguments[] = {commandName.constData(), target.constData(), flags.constData(), nullptr};
+    const int result = mpv_command(m_mpv, arguments);
+    if (result < 0) {
+        qWarning("mpv: could not seek: %s", qPrintable(errorText(result)));
+    }
+}
+
+double MpvBackend::position() const
+{
+    return m_position.load();
 }
 
 void MpvBackend::play()
@@ -218,6 +253,12 @@ void MpvBackend::handleEvent(mpv_event* event)
             if (name == QStringLiteral("pause")) {
                 if (!m_loadingFile.load()) {
                     postState(getFlag("pause") ? PlaybackState::Paused : PlaybackState::Playing);
+                }
+            } else if (name == QStringLiteral("time-pos")) {
+                if (property->data && property->format == MPV_FORMAT_DOUBLE) {
+                    m_position = *static_cast<double*>(property->data);
+                } else {
+                    m_position = -1.0;
                 }
             }
         }

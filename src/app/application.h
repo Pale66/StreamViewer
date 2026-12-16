@@ -10,6 +10,7 @@
 #include "database/settings_store.h"
 #include "players/mpv/mpv_backend_factory.h"
 #include "services/avatar_service.h"
+#include "services/dvr_recorder.h"
 #include "services/preview_service.h"
 #include "services/process_runner.h"
 #include "services/status_service.h"
@@ -44,6 +45,7 @@ private:
     ChannelCatalog m_catalog;
     MpvBackendFactory m_backendFactory;
     ProcessRunner m_processRunner;
+    DvrRecorderFactory m_dvrRecorderFactory;
     YtdlpExtractor m_extractor;
     PlayerManager m_playerManager;
     StatusService m_statusService;

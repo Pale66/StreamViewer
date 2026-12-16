@@ -19,6 +19,9 @@ public:
     ~MpvBackend() override;
 
     void load(const QString& url, bool useYtdl, const QString& formatSelector) override;
+    void loadFromRecording(const QString& url, double startSeconds) override;
+    void seek(double seconds) override;
+    double position() const override;
     void play() override;
     void pause() override;
     void stop() override;
@@ -31,6 +34,7 @@ public:
     mpv_handle* handle() const { return m_mpv; }
 
 private:
+    void loadInternal(const QString& url, bool useYtdl, const QString& formatSelector, double startSeconds);
     void threadLoop();
     void handleEvent(mpv_event* event);
     void postState(PlaybackState state);
@@ -46,6 +50,7 @@ private:
     std::atomic<bool> m_loadingFile {false};
     std::atomic<int> m_volume {100};
     std::atomic<bool> m_muted {false};
+    std::atomic<double> m_position {-1.0};
     QString m_ytdlpPath;
     QString m_cookiesFile;
 };

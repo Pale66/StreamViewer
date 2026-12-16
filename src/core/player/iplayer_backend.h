@@ -21,6 +21,22 @@ public:
     ~IPlayerBackend() override = default;
 
     virtual void load(const QString& url, bool useYtdl, const QString& formatSelector) = 0;
+
+    // Loads a local DVR playlist without yt-dlp and starts at the given offset.
+    // Backends may position the initial load more efficiently than load+seek.
+    virtual void loadFromRecording(const QString& url, double startSeconds)
+    {
+        load(url, false, QString());
+        if (startSeconds > 0.0) {
+            seek(startSeconds);
+        }
+    }
+
+    // Seeks within the currently loaded media, in seconds.
+    virtual void seek(double seconds) { Q_UNUSED(seconds); }
+    // Current media position in seconds, or a negative value when unknown.
+    virtual double position() const { return -1.0; }
+
     virtual void play() = 0;
     virtual void pause() = 0;
     virtual void stop() = 0;
