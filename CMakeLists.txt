@@ -66,10 +66,12 @@ file(GLOB_RECURSE STREAMVIEWER_CORE_HEADERS CONFIGURE_DEPENDS
 # Configuration and logging are plain app-level services without UI dependencies.
 # They belong to the core so the tests can cover them.
 set(STREAMVIEWER_SUPPORT_SOURCES
+    "${STREAMVIEWER_SRC_DIR}/app/build_info.cpp"
     "${STREAMVIEWER_SRC_DIR}/app/config.cpp"
     "${STREAMVIEWER_SRC_DIR}/app/logging.cpp"
 )
 set(STREAMVIEWER_SUPPORT_HEADERS
+    "${STREAMVIEWER_SRC_DIR}/app/build_info.h"
     "${STREAMVIEWER_SRC_DIR}/app/config.h"
     "${STREAMVIEWER_SRC_DIR}/app/logging.h"
 )
@@ -77,6 +79,26 @@ file(GLOB_RECURSE STREAMVIEWER_MPV_SOURCES CONFIGURE_DEPENDS "${STREAMVIEWER_SRC
 file(GLOB_RECURSE STREAMVIEWER_MPV_HEADERS CONFIGURE_DEPENDS "${STREAMVIEWER_SRC_DIR}/players/mpv/*.h")
 file(GLOB_RECURSE STREAMVIEWER_UI_SOURCES CONFIGURE_DEPENDS "${STREAMVIEWER_SRC_DIR}/ui/*.cpp")
 file(GLOB_RECURSE STREAMVIEWER_UI_HEADERS CONFIGURE_DEPENDS "${STREAMVIEWER_SRC_DIR}/ui/*.h")
+
+# ---------------------------------------------------------------------------
+# Build metadata
+#
+# A generated header carries the Git commit and the build timestamp shown at the
+# bottom of the settings page. It is produced at build time by a custom target
+# so the timestamp reflects the build rather than the last configure run, and the
+# script only rewrites the file when its content changes.
+# ---------------------------------------------------------------------------
+set(STREAMVIEWER_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+set(STREAMVIEWER_BUILD_INFO_HEADER "${STREAMVIEWER_GENERATED_DIR}/build_info_generated.h")
+
+add_custom_target(streamviewer_build_info
+    COMMAND ${CMAKE_COMMAND}
+        "-DOUTPUT_FILE=${STREAMVIEWER_BUILD_INFO_HEADER}"
+        "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/GenerateBuildInfo.cmake"
+    COMMENT "Generating build information"
+    VERBATIM
+)
 
 # ---------------------------------------------------------------------------
 # Core library, shared by the application and the tests
@@ -89,13 +111,15 @@ qt_add_library(streamviewer_core STATIC
     "${SQLITE_DIR}/sqlite3.c"
 )
 
+add_dependencies(streamviewer_core streamviewer_build_info)
+
 if(MSVC)
     set_source_files_properties("${SQLITE_DIR}/sqlite3.c" PROPERTIES COMPILE_OPTIONS "/W0")
 endif()
 
 target_include_directories(streamviewer_core
     PUBLIC "${STREAMVIEWER_SRC_DIR}"
-    PRIVATE "${SQLITE_DIR}"
+    PRIVATE "${SQLITE_DIR}" "${STREAMVIEWER_GENERATED_DIR}"
 )
 
 target_compile_definitions(streamviewer_core

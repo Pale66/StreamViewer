@@ -1,5 +1,6 @@
 #include "ui/settings/settings_page.h"
 
+#include "app/build_info.h"
 #include "database/settings_store.h"
 
 #include <QComboBox>
@@ -179,6 +180,15 @@ SettingsPage::SettingsPage(SettingsStore& settingsStore, const Config& initialCo
     saveButton->setAccessibleName(QStringLiteral("Save settings"));
     footer->addWidget(saveButton);
     root->addLayout(footer);
+
+    auto* buildInfo = new QLabel(this);
+    buildInfo->setObjectName(QStringLiteral("buildInfoLabel"));
+    buildInfo->setAccessibleName(QStringLiteral("Build information"));
+    buildInfo->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    buildInfo->setStyleSheet(QStringLiteral("color: #6b7280; font-size: 11px;"));
+    buildInfo->setText(QStringLiteral("Commit %1 · Built %2")
+                           .arg(BuildInfo::commitId(), BuildInfo::buildTimestamp()));
+    root->addWidget(buildInfo);
 
     connect(saveButton, &QPushButton::clicked, this, &SettingsPage::save);
 

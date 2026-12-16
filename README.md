@@ -63,6 +63,7 @@ The application is implemented end to end and the unit tests pass locally. Remai
 - The **Settings** button in the top bar of the full-page channel browser opens a simple settings page.
 - The page mirrors the settings sections and keys with UI controls grouped under `[ui]`, `[preview]`, `[status]`, `[media]`, `[playback]`, `[network]`, `[avatars]`, and `[logging]`.
 - Saving writes the settings to the SQLite `settings` table. Changes take effect on the next launch.
+- The bottom of the page shows the Git commit the build came from (with a `-dirty` suffix when tracked files had uncommitted changes) and the local build timestamp.
 - On upgrade from an earlier version, an existing `config.ini` is imported once into an empty settings table. The database is authoritative afterwards, and `config.ini` is no longer written.
 
 ## Using Stream Viewer
