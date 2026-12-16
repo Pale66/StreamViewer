@@ -25,6 +25,7 @@ The application is implemented end to end and the unit tests pass locally. Remai
   - Kick: `kick.com/<name>` and channel pages.
   - YouTube: `@handle`, `/channel/<id>`, `/c/<name>`, `/user/<name>`, and live watch URLs.
 - Clicking a tile opens the channel in the Player page and switches to it. If the channel is already open, the existing pane is focused instead of creating a duplicate.
+- From the Player page, sidebar tiles in either preview or compact mode can be dragged onto an existing pane. The half closest to the pointer is highlighted, and releasing splits that pane on its left, right, top, or bottom and places the channel there with equal space. Dropping outside a pane, on a splitter gap, or with no panes open does nothing. Dropping an already-open channel focuses its existing pane. While a pane is maximized, dropping onto it splits it and returns to the tiled view. Full-page tiles are not draggable.
 - A `+` overlay button on each tile adds the channel to the Player page without leaving the browser and without triggering the tile click.
 - The per-channel context menu offers open in Player, copy URL, and remove. Removal asks for confirmation and also closes the channel's pane if it is open.
 
@@ -70,7 +71,7 @@ The application is implemented end to end and the unit tests pass locally. Remai
 
 To add a channel, paste its URL into the input above the channel list and press Enter or click **Add**. The channel is saved locally immediately. The toggle button in the top-left corner of the Player page opens or closes the one-column sidebar; the expand button at its bottom opens the full-page browser.
 
-To watch streams, click a channel tile, or use the `+` overlay button to add it while staying in the sidebar. Add more channels to build a tiled layout. Drag the handles between panes, or between the Player and the sidebar, to resize them; dragging the sidebar narrow enough switches its tiles to avatars.
+To watch streams, click a channel tile, or use the `+` overlay button to add it while staying in the sidebar. Add more channels to build a tiled layout. From the Player page you can also drag a sidebar tile onto an existing pane: the highlighted half shows where the new pane will appear, splitting the target on its left, right, top, or bottom. Drag the handles between panes, or between the Player and the sidebar, to resize them; dragging the sidebar narrow enough switches its tiles to avatars.
 
 Tiles are keyboard accessible: Enter or Space opens the focused tile, and the Menu key or Shift+F10 opens its context menu.
 
@@ -192,7 +193,7 @@ cmake --build --preset dev-debug
 ctest --preset dev-debug
 ```
 
-Coverage includes URL recognition and channel identity parsing for all three platforms, avatar lookup sources, sorting and duplicate detection, quality mapping from yt-dlp formats, split-tree operations and geometry, settings persistence and legacy configuration migration, SQLite migrations and persistence (including stored avatars), and the `PlayerManager` lifecycle against a fake backend.
+Coverage includes URL recognition and channel identity parsing for all three platforms, channel drag payloads, avatar lookup sources, sorting and duplicate detection, quality mapping from yt-dlp formats, split-tree operations, geometry, and side-aware drop placement, settings persistence and legacy configuration migration, SQLite migrations and persistence (including stored avatars), and the `PlayerManager` lifecycle against a fake backend.
 
 ## Package
 
