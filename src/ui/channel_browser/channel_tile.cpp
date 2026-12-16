@@ -1,14 +1,18 @@
 #include "ui/channel_browser/channel_tile.h"
 
+#include "core/channel/channel_drag.h"
 #include "core/player/live_time.h"
 
+#include <QApplication>
 #include <QContextMenuEvent>
+#include <QDrag>
 #include <QFont>
 #include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLinearGradient>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -54,6 +58,31 @@ QImage makePreviewBackground(const QSize& size)
     gradient.setColorAt(1.0, QColor(0x16, 0x18, 0x1d));
     painter.fillRect(canvas.rect(), gradient);
     return canvas;
+}
+
+// A small name badge follows the pointer while a channel is dragged.
+QPixmap makeDragPixmap(const QString& displayName)
+{
+    QFont font;
+    font.setBold(true);
+    font.setPointSize(9);
+    const QFontMetrics metrics(font);
+    const QString text = metrics.elidedText(displayName, Qt::ElideRight, 180);
+    const QSize size(qBound(80, metrics.horizontalAdvance(text) + 28, 220), 34);
+
+    QPixmap pixmap(size);
+    pixmap.fill(Qt::transparent);
+
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setPen(QPen(QColor(0x3d, 0x7e, 0xff), 1.5));
+    painter.setBrush(QColor(24, 26, 30, 225));
+    painter.drawRoundedRect(QRectF(0.75, 0.75, size.width() - 1.5, size.height() - 1.5), 8.0, 8.0);
+
+    painter.setFont(font);
+    painter.setPen(QColor(0xe6, 0xe8, 0xec));
+    painter.drawText(pixmap.rect(), Qt::AlignCenter, text);
+    return pixmap;
 }
 
 } // namespace
@@ -147,10 +176,33 @@ void ChannelTile::setChannel(const Channel& channel)
     setAccessibleName(QStringLiteral("%1, %2, %3")
                           .arg(channel.displayName, channel.platformId,
                                channel.online ? QStringLiteral("online") : QStringLiteral("offline")));
-    setAccessibleDescription(QStringLiteral("Press Enter to open in Player. "
-                                            "Use the add button to open it without switching views."));
+    setAccessibleDescription(m_dragEnabled
+                                 ? QStringLiteral("Press Enter to open in Player, or drag onto a player "
+                                                  "pane to split it there. Use the add button to open it "
+                                                  "without switching views.")
+                                 : QStringLiteral("Press Enter to open in Player. "
+                                                  "Use the add button to open it without switching views."));
 
     refreshPreview();
+}
+
+void ChannelTile::setDragEnabled(bool enabled)
+{
+    if (m_dragEnabled == enabled) {
+        return;
+    }
+    m_dragEnabled = enabled;
+    if (!enabled) {
+        m_leftPressed = false;
+        m_dragStarted = false;
+    }
+    updateToolTip();
+    setAccessibleDescription(m_dragEnabled
+                                 ? QStringLiteral("Press Enter to open in Player, or drag onto a player "
+                                                  "pane to split it there. Use the add button to open it "
+                                                  "without switching views.")
+                                 : QStringLiteral("Press Enter to open in Player. "
+                                                  "Use the add button to open it without switching views."));
 }
 
 void ChannelTile::updateLiveUptime()
@@ -170,6 +222,9 @@ void ChannelTile::updateToolTip()
         lines.append(QStringLiteral("Live for %1").arg(uptime));
     }
     lines.append(m_channelUrl);
+    if (m_dragEnabled) {
+        lines.append(QStringLiteral("Drag onto a player pane to add it there."));
+    }
     setToolTip(lines.join(QLatin1Char('\n')));
 }
 
@@ -276,9 +331,58 @@ void ChannelTile::clearAvatar()
     }
 }
 
+void ChannelTile::mousePressEvent(QMouseEvent* event)
+{
+    if (m_dragEnabled && event->button() == Qt::LeftButton) {
+        m_leftPressed = true;
+        m_dragStarted = false;
+        m_pressPosition = event->position().toPoint();
+        event->accept();
+        return;
+    }
+    m_dragStarted = false;
+    QFrame::mousePressEvent(event);
+}
+
+void ChannelTile::mouseMoveEvent(QMouseEvent* event)
+{
+    if (!m_dragEnabled || !m_leftPressed || m_dragStarted
+        || !event->buttons().testFlag(Qt::LeftButton)) {
+        QFrame::mouseMoveEvent(event);
+        return;
+    }
+
+    const QPoint position = event->position().toPoint();
+    if ((position - m_pressPosition).manhattanLength() < QApplication::startDragDistance()) {
+        event->accept();
+        return;
+    }
+
+    m_leftPressed = false;
+    m_dragStarted = true;
+
+    auto* drag = new QDrag(this);
+    auto* mime = new QMimeData();
+    mime->setData(channel_drag::kMimeType, channel_drag::encodeChannelId(m_channelId));
+    drag->setMimeData(mime);
+
+    const QPixmap pixmap = makeDragPixmap(m_displayName);
+    drag->setPixmap(pixmap);
+    drag->setHotSpot(pixmap.rect().center());
+    drag->exec(Qt::CopyAction, Qt::CopyAction);
+    event->accept();
+}
+
 void ChannelTile::mouseReleaseEvent(QMouseEvent* event)
 {
     if (event->button() == Qt::LeftButton) {
+        m_leftPressed = false;
+        if (m_dragStarted) {
+            // Releasing after a drag ends on the tile must not also open it.
+            m_dragStarted = false;
+            event->accept();
+            return;
+        }
         setFocus(Qt::MouseFocusReason);
         emit openRequested(m_channelId);
         event->accept();

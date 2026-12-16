@@ -13,6 +13,7 @@ set(STREAMVIEWER_TESTS
     test_layout
     test_quality
     test_channel
+    test_channel_drag
     test_config
     test_database
     test_image

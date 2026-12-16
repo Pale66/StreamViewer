@@ -9,12 +9,15 @@
 
 class QFont;
 class QLabel;
+class QMouseEvent;
 class QPainter;
 class QToolButton;
 class QVBoxLayout;
 
 // One channel tile in the browser. Clicking the tile opens the channel in the
 // Player page; the overlay button adds it without triggering the tile click.
+// Sidebar tiles can also be dragged onto a player pane; pressing and moving far
+// enough starts a drag instead of a click.
 //
 // In preview mode the preview area always occupies a 16:9 box. Online channels
 // show the live frame; offline channels show the platform avatar when one could
@@ -31,6 +34,10 @@ public:
     // Switches between the 16:9 preview tile and the compact avatar-only tile.
     void setCompact(bool compact);
     bool isCompact() const { return m_compact; }
+    // Enables dragging the tile as a channel payload. Only the sidebar turns
+    // this on, because only it has a player workspace next to it.
+    void setDragEnabled(bool enabled);
+    bool isDragEnabled() const { return m_dragEnabled; }
     // Sizes the tile for the given width in the current mode.
     void fitToWidth(int width);
     void setPreview(const QImage& image);
@@ -48,6 +55,8 @@ signals:
     void contextMenuRequested(qint64 channelId, const QPoint& globalPosition);
 
 protected:
+    void mousePressEvent(QMouseEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
     void contextMenuEvent(QContextMenuEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
@@ -71,6 +80,10 @@ private:
     QString m_displayName;
     QString m_channelUrl;
     QDateTime m_liveSince;
+    QPoint m_pressPosition;
+    bool m_dragEnabled = false;
+    bool m_leftPressed = false;
+    bool m_dragStarted = false;
     QImage m_preview;
     QImage m_avatar;
     QVBoxLayout* m_layout = nullptr;

@@ -328,6 +328,7 @@ void ChannelBrowserPage::rebuildTiles()
     int index = 0;
     for (const Channel& channel : m_channels) {
         auto* tile = new ChannelTile(m_scrollContent);
+        tile->setDragEnabled(m_mode == Mode::Sidebar);
         tile->setCompact(m_compact);
         tile->setChannel(channel);
         if (m_previews.contains(channel.id)) {
