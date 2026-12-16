@@ -7,8 +7,8 @@ documented in [README.md](README.md); keep them there instead of duplicating the
 ## Terminology and scope
 
 - The product name is **Stream Viewer**. The repository directory `StreamDVR_proto` is historical.
-- "DVR" refers to watching multiple streams side by side in a camera-wall style layout. It does **not** mean recording.
-- Recording, clip export, rewind, and stream archival are **out of scope**.
+- "DVR" is an optional, session-only recording buffer that lets a pane seek within what has been recorded since playback started. It is not a recording library or archive. Clip export and permanent recordings remain out of scope.
+- DVR has three user-selectable modes: off (existing direct playback), play from the recording (one network fetch and a small added delay), and direct playback plus a separate background recording (no added playback delay, about twice the network traffic).
 - The user-facing UI, all source comments, and all documentation are written in **English**.
 
 
@@ -63,6 +63,19 @@ documented in [README.md](README.md); keep them there instead of duplicating the
 - Play after stop re-extracts when the resolved URL is older than `playback/stale_url_minutes`.
 - Do not persist multi-view state; it starts empty on every launch.
 - Keep the layout tree serializable even though v1 does not persist it.
+
+### DVR
+
+- DVR is session-only. Each pane's recording starts when playback starts, continues while paused or while watching behind live, and is deleted on Stop, Restart, quality change, Disconnect, and application exit. Nothing is restored on launch.
+- `dvr/mode` selects `off`, `buffer`, or `separate`. `off` keeps direct playback with no recorder and no seek bar. `buffer` records once and plays from the local recording, adding a few seconds of delay. `separate` plays directly while recording independently, doubling network use but adding no live delay.
+- Recording uses the media formats already resolved by stream extraction, not a second page extraction. A dedicated recorder process copies the stream without transcoding into short segments and a local playlist.
+- `PlayerManager` owns each session's recorder, buffer, playback source, and source switches. Pane widgets only display DVR state and request seeks or a return to live.
+- In `buffer` mode, playback starts from the local playlist after the first playable segment. All seeking, pausing, and returning to live use the recording. The recorded head is treated as live.
+- In `separate` mode, direct playback and the recorder start together. Seeking switches the same backend to the recording at the requested point; Go Live switches it back to the direct stream. Pausing direct playback remembers a buffered resume position and the recorder continues. Catching up to the recorded head does not switch automatically.
+- The recording is a rolling window. With no configured limits it keeps the whole session. Optional time and total-size limits delete the oldest whole segments, never segments required by the current playback position. If a paused position prevents trimming and the limit is reached, recording stops without interrupting the buffered playback position.
+- A recorder failure must not lose playback: `buffer` mode falls back to direct live when recording has not produced a usable buffer, and `separate` mode keeps direct playback. The pane reports the lost DVR capability.
+- The control bar shows a seek bar only when DVR is active and has recorded content. It shows the retained range, current position, how far playback is behind, and a Go Live action when applicable. It remains keyboard accessible and does not disturb other panes.
+- The DVR directory defaults to a dedicated folder under the system temporary directory and is configurable through `dvr/directory`. Only application-owned session directories are removed.
 
 ### View independence
 
@@ -140,6 +153,7 @@ Model these concepts separately: `Channel` (local ID, platform, canonical URL, p
 - The full-page channel browser opens a simple settings page from its top bar. It mirrors the settings sections and keys with UI controls; saving writes the database and changes take effect on the next launch.
 - No external settings file is used at runtime.
 - The key/default table lives in README. When adding or changing a key, update `config.cpp`, the settings page, and README together.
+- DVR settings live under `[dvr]`: mode (`off`, `buffer`, or `separate`), directory (empty means the temporary default), window minutes and disk limit in MB (both zero mean unlimited).
 
 ## Packaging rules
 
@@ -152,7 +166,7 @@ Model these concepts separately: `Channel` (local ID, platform, canonical URL, p
 
 - Log files go to `%LOCALAPPDATA%\StreamViewer\logs` with rotation and a small retention limit.
 - Log level comes from the stored `logging/level` setting.
-- Log every failed `yt-dlp` or FFmpeg invocation with its command line, exit code, and a bounded amount of stderr.
+- Log every failed `yt-dlp` or FFmpeg invocation with its command line, exit code, and a bounded amount of stderr. Recorder startup and stall watchdogs count as failures; recording itself has no fixed total-duration timeout.
 - Surface pane errors in both the UI and the log with enough context to diagnose them.
 
 ## Testing
@@ -160,6 +174,7 @@ Model these concepts separately: `Channel` (local ID, platform, canonical URL, p
 - Do not test UI/UX yourself with simulated mouse or keyboard input, including scripted cursor movement, clicks, or synthetic input events. Ask the user to verify interactive UI behavior manually.
 - Framework: Qt Test. Tests are separate CMake targets and are not shipped in the package.
 - Cover URL recognition and channel identity parsing per platform, avatar lookup sources and persistence, sorting (online first, then case-insensitive name, then platform/ID), duplicate detection, quality mapping, layout-tree operations (split, remove, collapse, ratios, rectangle computation), staleness policy, settings persistence and legacy configuration migration, and database migrations.
+- Cover DVR segment ranges, retention and pinning, playlist generation, recorder arguments, and all three playback modes against a fake recorder and fake backend, including seeking, pausing, source switches, recorder failure, and cleanup.
 - Test `PlayerManager` against an `IPlayerBackend` fake. The real libmpv backend is exercised through integration, not unit tests.
 - No CI in v1; tests run locally from the build directory and must pass before a checkpoint commit.
 

@@ -2,7 +2,7 @@
 
 A local Windows desktop application for browsing and watching live streams from Twitch, Kick, and YouTube, including a tiling multi-stream workspace.
 
-The repository directory is named `StreamDVR_proto` for historical reasons. "DVR" here refers to a camera-wall style tiling view, not to recording: recording, clip export, and stream archival are out of scope.
+The repository directory is named `StreamDVR_proto` for historical reasons. "DVR" is an optional, session-only recording buffer that lets a pane seek within what it has recorded since playback started. It is not a recording library: permanent recordings and clip export are out of scope.
 
 Development rules and architectural constraints live in [AGENTS.md](AGENTS.md).
 
@@ -44,6 +44,22 @@ The application is implemented end to end and the unit tests pass locally. Remai
 - Volume and mute are independent per pane; all panes can play audio at the same time.
 - Loading, playing, paused, stopped, unavailable, and error states are shown in the pane. Errors offer a retry action and do not affect other streams.
 - The Player page starts empty on every launch; its layout and state are not persisted.
+
+### DVR
+
+DVR is disabled by default and is selected in Settings with `[dvr] mode`:
+
+- `off` keeps direct playback exactly as before. No recorder runs and no seek bar is shown.
+- `buffer` records the stream once and plays from the local recording after the first segment is written. This adds a few seconds of playback delay, but seeking, pausing, and returning to live all use one timeline.
+- `separate` plays directly from the platform and records independently at the same time. Live playback keeps its normal delay, at the cost of about twice the network traffic. Pausing or seeking switches playback to the recording; **Go Live** returns to the direct stream.
+
+Recording starts when a pane starts playing and continues while it is paused or watching behind live. It stops when the pane is stopped, restarted, changes quality, is disconnected, or the application exits. The buffer is session-only and is deleted afterwards; it is not a recording that can be kept or exported. When the recorded content reaches its available end, playback stays buffered and follows the recording. It does not silently jump to the direct stream; use **Go Live** in `separate` mode.
+
+With DVR active, the control bar gains a seek row above its buttons. It shows the retained range, the current position, how far playback is behind, and a **Go Live** button when returning to live is possible. Dragging previews the target and seeking happens on release; keyboard arrows, Home, and End also work. In `separate` mode, pausing direct playback resumes from the recording, so the pause point is preserved while recording continues.
+
+By default, buffers are stored in a dedicated folder under the system temporary directory. `[dvr] directory` chooses another folder. Only the application's own session folders are removed. There is no time or total-size limit by default; `[dvr] window_minutes` and `[dvr] disk_limit_mb` set optional limits, and the oldest whole segments are removed first. Segments needed by the current playback position are retained. If a paused position prevents trimming and a limit is reached, recording stops and the buffered content can still be watched.
+
+If recording fails before a buffer exists in `buffer` mode, the pane falls back to direct playback with DVR unavailable. In `separate` mode, direct playback is unaffected by a recording failure. The pane reports why DVR is unavailable.
 
 ### Previews and online status
 
@@ -237,6 +253,10 @@ Application settings are stored in the SQLite `settings` table in `%LOCALAPPDATA
 | `media` | `ffmpeg_path` | *(empty)* | Override for `ffmpeg.exe`; empty means next to the executable. |
 | `playback` | `default_quality` | `best` | Initial quality selection. |
 | `playback` | `stale_url_minutes` | `10` | Age after which a resolved URL must be re-extracted. |
+| `dvr` | `mode` | `off` | `off`, `buffer` (record and play from the buffer), or `separate` (direct playback plus recording). |
+| `dvr` | `directory` | *(empty)* | Buffer folder; empty uses a dedicated folder under the system temporary directory. |
+| `dvr` | `window_minutes` | `0` | Rolling time retained per pane in minutes; `0` keeps the whole session. |
+| `dvr` | `disk_limit_mb` | `0` | Total buffer limit across panes in MB; `0` is unlimited. |
 | `network` | `cookies_file` | *(empty)* | Optional cookies file passed to extractors. |
 | `avatars` | `refresh_hours` | `24` | Age after which a stored channel avatar is refreshed. |
 | `logging` | `level` | `info` | `error`, `warn`, `info`, or `debug`. |
@@ -252,4 +272,5 @@ The channel list, cached profile avatars, and settings are stored in `%LOCALAPPD
 - Kick does not expose an unauthenticated live thumbnail URL, so online Kick previews use the FFmpeg single-frame fallback. Avatars are resolved from the public Kick channel API, falling back to the channel page's Open Graph image; WebP profile images require the bundled Qt image formats plugin.
 - Online status and stream extraction depend on `yt-dlp` and on platform behavior that changes without notice; failures are handled as recoverable states.
 - Some streams are unavailable due to geo restrictions, age gates, or subscriber-only access. Optional cookies can be supplied through the `network/cookies_file` setting; there is no authentication UI and no OAuth.
+- DVR records by copying the resolved media formats, so a platform or protected stream that cannot be read by FFmpeg may still play directly while DVR falls back or reports that it is unavailable. `separate` mode uses about twice the network bandwidth and opens two connections per playing pane.
 - Windows 10 support is tied to the Qt 6.12 line.
