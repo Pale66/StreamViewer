@@ -50,25 +50,68 @@ void LayoutTree::setRootSession(const QString& sessionId)
 
 bool LayoutTree::split(const QString& targetSessionId, const QString& newSessionId, Orientation orientation)
 {
+    return splitWithOrder(targetSessionId, newSessionId, orientation, false);
+}
+
+bool LayoutTree::splitAt(const QString& targetSessionId, const QString& newSessionId, Side side)
+{
+    const Orientation orientation = side == Side::Left || side == Side::Right
+        ? Orientation::Horizontal
+        : Orientation::Vertical;
+    const bool newSessionFirst = side == Side::Left || side == Side::Top;
+    return splitWithOrder(targetSessionId, newSessionId, orientation, newSessionFirst);
+}
+
+std::optional<LayoutTree::Side> LayoutTree::sideForPoint(const QRectF& pane, const QPointF& position)
+{
+    if (!pane.isValid() || pane.width() <= 0.0 || pane.height() <= 0.0 || !pane.contains(position)) {
+        return std::nullopt;
+    }
+
+    const double left = (position.x() - pane.left()) / pane.width();
+    const double right = (pane.right() - position.x()) / pane.width();
+    const double top = (position.y() - pane.top()) / pane.height();
+    const double bottom = (pane.bottom() - position.y()) / pane.height();
+
+    // Ordered by the documented tie-break priority.
+    const Side sides[] = {Side::Left, Side::Right, Side::Top, Side::Bottom};
+    const double distances[] = {left, right, top, bottom};
+    int best = 0;
+    for (int index = 1; index < 4; ++index) {
+        if (distances[index] < distances[best]) {
+            best = index;
+        }
+    }
+    return sides[best];
+}
+
+bool LayoutTree::splitWithOrder(const QString& targetSessionId, const QString& newSessionId,
+                                Orientation orientation, bool newSessionFirst)
+{
     Node* target = findLeaf(m_root.get(), targetSessionId);
     if (!target || contains(newSessionId)) {
         return false;
     }
 
-    auto first = std::make_unique<Node>();
-    first->isLeaf = true;
-    first->sessionId = targetSessionId;
+    auto existing = std::make_unique<Node>();
+    existing->isLeaf = true;
+    existing->sessionId = targetSessionId;
 
-    auto second = std::make_unique<Node>();
-    second->isLeaf = true;
-    second->sessionId = newSessionId;
+    auto inserted = std::make_unique<Node>();
+    inserted->isLeaf = true;
+    inserted->sessionId = newSessionId;
 
     target->isLeaf = false;
     target->sessionId.clear();
     target->orientation = orientation;
     target->ratio = 0.5;
-    target->first = std::move(first);
-    target->second = std::move(second);
+    if (newSessionFirst) {
+        target->first = std::move(inserted);
+        target->second = std::move(existing);
+    } else {
+        target->first = std::move(existing);
+        target->second = std::move(inserted);
+    }
     return true;
 }
 

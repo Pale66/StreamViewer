@@ -2,12 +2,14 @@
 
 #include <QJsonObject>
 #include <QList>
+#include <QPointF>
 #include <QRectF>
 #include <QString>
 #include <QStringList>
 #include <QVector>
 
 #include <memory>
+#include <optional>
 
 // Authoritative split-tree layout model for the multi-view workspace.
 //
@@ -20,6 +22,14 @@ public:
     enum class Orientation {
         Horizontal, // children side by side
         Vertical,   // children stacked
+    };
+
+    // Where a new pane is placed relative to an existing pane.
+    enum class Side {
+        Left,
+        Right,
+        Top,
+        Bottom,
     };
 
     struct Node {
@@ -57,8 +67,19 @@ public:
     void setRootSession(const QString& sessionId);
 
     // Replaces the target leaf with a split containing the target and the new
-    // session.
+    // session. The target stays first and the new session is placed second
+    // (to the right or below).
     bool split(const QString& targetSessionId, const QString& newSessionId, Orientation orientation);
+
+    // Like split(), but places the new session on the requested side of the
+    // target. Left/right use a horizontal split; top/bottom use a vertical one.
+    bool splitAt(const QString& targetSessionId, const QString& newSessionId, Side side);
+
+    // Chooses the pane side closest to a pointer position inside the pane.
+    // Distances are normalised by the pane's width and height so wide panes do
+    // not bias drops toward the top or bottom. Ties prefer Left, then Right,
+    // then Top, then Bottom. Returns nullopt outside the pane.
+    static std::optional<Side> sideForPoint(const QRectF& pane, const QPointF& position);
 
     // Removes a leaf. Its parent collapses and the sibling takes the freed
     // space. Removing the last leaf leaves the tree empty.
@@ -86,6 +107,8 @@ public:
     static double clampRatio(double ratio);
 
 private:
+    bool splitWithOrder(const QString& targetSessionId, const QString& newSessionId,
+                        Orientation orientation, bool newSessionFirst);
     static Node* findLeaf(Node* node, const QString& sessionId);
     static const Node* findLeaf(const Node* node, const QString& sessionId);
     static void computeRects(const Node* node, const QRectF& rect, double gap, QHash<QString, QRectF>* rects);
