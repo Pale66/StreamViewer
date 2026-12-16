@@ -32,6 +32,16 @@ public:
         Bottom,
     };
 
+    // Drop zones for moving an existing pane. Center swaps sessions; the side
+    // zones relocate the dragged session by splitting the target.
+    enum class DropZone {
+        Center,
+        Left,
+        Right,
+        Top,
+        Bottom,
+    };
+
     struct Node {
         bool isLeaf = true;
         QString sessionId;
@@ -80,6 +90,21 @@ public:
     // not bias drops toward the top or bottom. Ties prefer Left, then Right,
     // then Top, then Bottom. Returns nullopt outside the pane.
     static std::optional<Side> sideForPoint(const QRectF& pane, const QPointF& position);
+
+    // Five-zone lookup for dragging an existing pane. The middle 40% of the
+    // pane's width and height is the Center zone; everywhere else uses the
+    // same normalised side selection as sideForPoint().
+    static std::optional<DropZone> moveZoneForPoint(const QRectF& pane, const QPointF& position);
+
+    // Exchanges the session ids of two leaves without changing any split,
+    // ratio or geometry. Fails when either session is missing or they match.
+    bool swap(const QString& firstSessionId, const QString& secondSessionId);
+
+    // Moves an existing session to a side of another pane. The source leaf is
+    // removed first so its sibling expands into the freed space, then the
+    // target is split with the moved session at 50/50. Fails without modifying
+    // the tree when a session is missing or source and target are the same.
+    bool moveToSide(const QString& sessionId, const QString& targetSessionId, Side side);
 
     // Removes a leaf. Its parent collapses and the sibling takes the freed
     // space. Removing the last leaf leaves the tree empty.

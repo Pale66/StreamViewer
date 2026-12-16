@@ -14,6 +14,10 @@ private slots:
     void splitAndRects();
     void splitAtSides();
     void dropSideSelection();
+    void moveDropZones();
+    void swapSessions();
+    void moveToSide();
+    void moveToSideCollapsesSource();
     void nestedSplitAndRemove();
     void removeLastLeaf();
     void ratioClamping();
@@ -138,6 +142,171 @@ void LayoutTest::dropSideSelection()
     QVERIFY(!LayoutTree::sideForPoint(wide, QPointF(-1, 50)).has_value());
     QVERIFY(!LayoutTree::sideForPoint(wide, QPointF(200, 101)).has_value());
     QVERIFY(!LayoutTree::sideForPoint(QRectF(0, 0, 0, 100), QPointF(0, 50)).has_value());
+}
+
+void LayoutTest::moveDropZones()
+{
+    using Zone = LayoutTree::DropZone;
+    const QRectF wide(0, 0, 400, 100);
+
+    auto zoneAt = [&wide](const QPointF& point) {
+        return LayoutTree::moveZoneForPoint(wide, point);
+    };
+
+    QVERIFY(zoneAt(QPointF(200, 50)) == Zone::Center);
+    // Center covers 30% to 70% of both axes, boundaries included.
+    QVERIFY(zoneAt(QPointF(120, 30)) == Zone::Center);
+    QVERIFY(zoneAt(QPointF(280, 70)) == Zone::Center);
+    QVERIFY(zoneAt(QPointF(119.9, 50)) == Zone::Left);
+    QVERIFY(zoneAt(QPointF(280.1, 50)) == Zone::Right);
+
+    QVERIFY(zoneAt(QPointF(20, 50)) == Zone::Left);
+    QVERIFY(zoneAt(QPointF(380, 50)) == Zone::Right);
+    QVERIFY(zoneAt(QPointF(200, 5)) == Zone::Top);
+    QVERIFY(zoneAt(QPointF(200, 95)) == Zone::Bottom);
+
+    // Outside the center, side selection stays normalised.
+    QVERIFY(zoneAt(QPointF(100, 45)) == Zone::Left);
+
+    const QRectF tall(0, 0, 100, 400);
+    QVERIFY(LayoutTree::moveZoneForPoint(tall, QPointF(50, 200)) == Zone::Center);
+    QVERIFY(LayoutTree::moveZoneForPoint(tall, QPointF(50, 50)) == Zone::Top);
+
+    QVERIFY(!LayoutTree::moveZoneForPoint(wide, QPointF(-1, 50)).has_value());
+    QVERIFY(!LayoutTree::moveZoneForPoint(wide, QPointF(200, 101)).has_value());
+    QVERIFY(!LayoutTree::moveZoneForPoint(QRectF(0, 0, 0, 100), QPointF(0, 50)).has_value());
+}
+
+void LayoutTest::swapSessions()
+{
+    LayoutTree tree;
+    tree.setRootSession(QStringLiteral("a"));
+    tree.split(QStringLiteral("a"), QStringLiteral("b"), LayoutTree::Orientation::Horizontal);
+    tree.split(QStringLiteral("b"), QStringLiteral("c"), LayoutTree::Orientation::Vertical);
+    tree.setRatio({}, 0.3);
+    tree.setRatio({1}, 0.4);
+
+    const QRectF workspace(0, 0, 200, 100);
+    const QRectF aBefore = tree.rectFor(QStringLiteral("a"), workspace);
+    const QRectF bBefore = tree.rectFor(QStringLiteral("b"), workspace);
+    const QRectF cBefore = tree.rectFor(QStringLiteral("c"), workspace);
+
+    QVERIFY(tree.swap(QStringLiteral("a"), QStringLiteral("c")));
+    QCOMPARE(tree.rectFor(QStringLiteral("a"), workspace), cBefore);
+    QCOMPARE(tree.rectFor(QStringLiteral("c"), workspace), aBefore);
+    QCOMPARE(tree.rectFor(QStringLiteral("b"), workspace), bBefore);
+    QVERIFY(std::abs(tree.ratioAt({}) - 0.3) < 0.0001);
+    QVERIFY(std::abs(tree.ratioAt({1}) - 0.4) < 0.0001);
+
+    const QJsonObject beforeFailure = tree.toJson();
+    QVERIFY(!tree.swap(QStringLiteral("a"), QStringLiteral("a")));
+    QVERIFY(!tree.swap(QStringLiteral("a"), QStringLiteral("missing")));
+    QCOMPARE(tree.toJson(), beforeFailure);
+}
+
+void LayoutTest::moveToSide()
+{
+    using Side = LayoutTree::Side;
+    const Side sides[] = {Side::Left, Side::Right, Side::Top, Side::Bottom};
+    const QRectF workspace(0, 0, 200, 100);
+
+    for (Side side : sides) {
+        LayoutTree tree;
+        tree.setRootSession(QStringLiteral("a"));
+        tree.split(QStringLiteral("a"), QStringLiteral("b"), LayoutTree::Orientation::Horizontal);
+        tree.setRatio({}, 0.3);
+
+        QVERIFY(tree.moveToSide(QStringLiteral("a"), QStringLiteral("b"), side));
+        QCOMPARE(tree.sessionCount(), 2);
+        QVERIFY(tree.contains(QStringLiteral("a")));
+        QVERIFY(tree.contains(QStringLiteral("b")));
+        QVERIFY(std::abs(tree.ratioAt({}) - 0.5) < 0.0001);
+
+        const QRectF a = tree.rectFor(QStringLiteral("a"), workspace);
+        const QRectF b = tree.rectFor(QStringLiteral("b"), workspace);
+        switch (side) {
+        case Side::Left:
+            QVERIFY(a.center().x() < b.center().x());
+            QCOMPARE(a.center().y(), b.center().y());
+            break;
+        case Side::Right:
+            QVERIFY(b.center().x() < a.center().x());
+            QCOMPARE(a.center().y(), b.center().y());
+            break;
+        case Side::Top:
+            QVERIFY(a.center().y() < b.center().y());
+            QCOMPARE(a.center().x(), b.center().x());
+            break;
+        case Side::Bottom:
+            QVERIFY(b.center().y() < a.center().y());
+            QCOMPARE(a.center().x(), b.center().x());
+            break;
+        }
+    }
+
+    LayoutTree tree;
+    tree.setRootSession(QStringLiteral("a"));
+    tree.split(QStringLiteral("a"), QStringLiteral("b"), LayoutTree::Orientation::Horizontal);
+    const QJsonObject beforeFailure = tree.toJson();
+    QVERIFY(!tree.moveToSide(QStringLiteral("a"), QStringLiteral("a"), Side::Left));
+    QVERIFY(!tree.moveToSide(QStringLiteral("missing"), QStringLiteral("b"), Side::Left));
+    QVERIFY(!tree.moveToSide(QStringLiteral("a"), QStringLiteral("missing"), Side::Left));
+    QCOMPARE(tree.toJson(), beforeFailure);
+}
+
+void LayoutTest::moveToSideCollapsesSource()
+{
+    const QRectF workspace(0, 0, 300, 100);
+    using Side = LayoutTree::Side;
+
+    // Source and target are siblings under the right-hand split. Moving b to
+    // the right of c first lets c inherit b's old space, then splits c.
+    {
+        LayoutTree tree;
+        tree.setRootSession(QStringLiteral("a"));
+        tree.split(QStringLiteral("a"), QStringLiteral("b"), LayoutTree::Orientation::Horizontal);
+        tree.split(QStringLiteral("b"), QStringLiteral("c"), LayoutTree::Orientation::Horizontal);
+
+        const QRectF aBefore = tree.rectFor(QStringLiteral("a"), workspace);
+        const QRectF bBefore = tree.rectFor(QStringLiteral("b"), workspace);
+        const QRectF cBefore = tree.rectFor(QStringLiteral("c"), workspace);
+
+        QVERIFY(tree.moveToSide(QStringLiteral("b"), QStringLiteral("c"), Side::Right));
+
+        QCOMPARE(tree.rectFor(QStringLiteral("a"), workspace), aBefore);
+        const QRectF bAfter = tree.rectFor(QStringLiteral("b"), workspace);
+        const QRectF cAfter = tree.rectFor(QStringLiteral("c"), workspace);
+        QCOMPARE(cAfter.left(), bBefore.left());
+        QCOMPARE(bAfter.right(), cBefore.right());
+        QCOMPARE(cAfter.top(), bBefore.top());
+        QCOMPARE(cAfter.bottom(), cBefore.bottom());
+        QVERIFY(cAfter.center().x() < bAfter.center().x());
+        QVERIFY(std::abs(tree.ratioAt({1}) - 0.5) < 0.0001);
+    }
+
+    // The source's old parent is an ancestor of the target. Removing the source
+    // makes the target's subtree fill the workspace, then the target is split.
+    {
+        LayoutTree tree;
+        tree.setRootSession(QStringLiteral("a"));
+        tree.split(QStringLiteral("a"), QStringLiteral("b"), LayoutTree::Orientation::Horizontal);
+        tree.split(QStringLiteral("b"), QStringLiteral("c"), LayoutTree::Orientation::Vertical);
+
+        QVERIFY(tree.moveToSide(QStringLiteral("a"), QStringLiteral("c"), Side::Left));
+
+        const QRectF b = tree.rectFor(QStringLiteral("b"), workspace);
+        const QRectF c = tree.rectFor(QStringLiteral("c"), workspace);
+        const QRectF a = tree.rectFor(QStringLiteral("a"), workspace);
+        QCOMPARE(b.left(), workspace.left());
+        QCOMPARE(b.right(), workspace.right());
+        QCOMPARE(b.width(), workspace.width());
+        QCOMPARE(a.center().y(), c.center().y());
+        QVERIFY(a.center().x() < c.center().x());
+        QCOMPARE(c.right(), workspace.right());
+        QVERIFY(b.bottom() < a.top());
+        QVERIFY(std::abs(tree.ratioAt({}) - 0.5) < 0.0001);
+        QVERIFY(std::abs(tree.ratioAt({1}) - 0.5) < 0.0001);
+    }
 }
 
 void LayoutTest::nestedSplitAndRemove()

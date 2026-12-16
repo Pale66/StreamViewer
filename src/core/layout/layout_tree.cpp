@@ -85,6 +85,66 @@ std::optional<LayoutTree::Side> LayoutTree::sideForPoint(const QRectF& pane, con
     return sides[best];
 }
 
+std::optional<LayoutTree::DropZone> LayoutTree::moveZoneForPoint(const QRectF& pane, const QPointF& position)
+{
+    if (!pane.isValid() || pane.width() <= 0.0 || pane.height() <= 0.0 || !pane.contains(position)) {
+        return std::nullopt;
+    }
+
+    // Center covers the middle 40% of both dimensions: 30% to 70% inclusive.
+    constexpr double kCenterHalfExtent = 0.2;
+    const double dx = std::abs(position.x() - pane.center().x()) / pane.width();
+    const double dy = std::abs(position.y() - pane.center().y()) / pane.height();
+    if (dx <= kCenterHalfExtent && dy <= kCenterHalfExtent) {
+        return DropZone::Center;
+    }
+
+    const std::optional<Side> side = sideForPoint(pane, position);
+    if (!side) {
+        return std::nullopt;
+    }
+    switch (*side) {
+    case Side::Left:
+        return DropZone::Left;
+    case Side::Right:
+        return DropZone::Right;
+    case Side::Top:
+        return DropZone::Top;
+    case Side::Bottom:
+        return DropZone::Bottom;
+    }
+    return std::nullopt;
+}
+
+bool LayoutTree::swap(const QString& firstSessionId, const QString& secondSessionId)
+{
+    if (firstSessionId == secondSessionId) {
+        return false;
+    }
+    Node* first = findLeaf(m_root.get(), firstSessionId);
+    Node* second = findLeaf(m_root.get(), secondSessionId);
+    if (!first || !second) {
+        return false;
+    }
+    first->sessionId = secondSessionId;
+    second->sessionId = firstSessionId;
+    return true;
+}
+
+bool LayoutTree::moveToSide(const QString& sessionId, const QString& targetSessionId, Side side)
+{
+    if (sessionId == targetSessionId || !m_root || !contains(sessionId) || !contains(targetSessionId)) {
+        return false;
+    }
+
+    // Removing the source collapses its parent into the sibling, just like
+    // closing that pane. The distinct target leaf is still present afterwards.
+    if (!remove(sessionId)) {
+        return false;
+    }
+    return splitAt(targetSessionId, sessionId, side);
+}
+
 bool LayoutTree::splitWithOrder(const QString& targetSessionId, const QString& newSessionId,
                                 Orientation orientation, bool newSessionFirst)
 {
