@@ -60,6 +60,9 @@ private:
     void updateQualityChoices();
     void updateMuteAppearance(bool muted);
     void updateUptime();
+    void updateDvrControls();
+    void updateSeekPositionLabel(int sliderSeconds);
+    void commitDvrSeek(int sliderSeconds);
     void setStateMessage(const QString& message, bool showRetry);
     bool isInteractiveControl(QWidget* widget) const;
     void startDrag();
@@ -71,6 +74,7 @@ private:
 
     QWidget* m_videoArea = nullptr;
     QWidget* m_controls = nullptr;
+    QWidget* m_dvrRow = nullptr;
     QWidget* m_statusOverlay = nullptr;
     QLabel* m_statusText = nullptr;
     MpvRenderWidget* m_render = nullptr;
@@ -100,6 +104,10 @@ private:
     QToolButton* m_disconnectButton = nullptr;
     QComboBox* m_qualityCombo = nullptr;
     QSlider* m_volumeSlider = nullptr;
+    QLabel* m_dvrNoticeLabel = nullptr;
+    QSlider* m_seekSlider = nullptr;
+    QLabel* m_seekPositionLabel = nullptr;
+    QToolButton* m_goLiveButton = nullptr;
 
     bool m_active = false;
     bool m_updating = false;

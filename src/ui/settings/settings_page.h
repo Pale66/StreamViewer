@@ -39,6 +39,10 @@ private:
     QLineEdit* m_ffmpegPath = nullptr;
     QLineEdit* m_defaultQuality = nullptr;
     QSpinBox* m_staleUrlMinutes = nullptr;
+    QComboBox* m_dvrMode = nullptr;
+    QLineEdit* m_dvrDirectory = nullptr;
+    QSpinBox* m_dvrWindowMinutes = nullptr;
+    QSpinBox* m_dvrDiskLimitMb = nullptr;
     QLineEdit* m_cookiesFile = nullptr;
     QSpinBox* m_avatarRefreshHours = nullptr;
     QComboBox* m_loggingLevel = nullptr;

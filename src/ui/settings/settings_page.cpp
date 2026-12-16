@@ -142,6 +142,34 @@ SettingsPage::SettingsPage(SettingsStore& settingsStore, const Config& initialCo
     addField(playbackForm, QStringLiteral("stale_url_minutes"), m_staleUrlMinutes,
              QStringLiteral("Age after which a resolved stream URL must be re-extracted, in minutes."));
 
+    // [dvr]
+    QFormLayout* dvrForm = addSection(sections, QStringLiteral("[dvr]"));
+    m_dvrMode = new QComboBox();
+    m_dvrMode->addItem(QStringLiteral("Off — direct playback"), QStringLiteral("off"));
+    m_dvrMode->addItem(QStringLiteral("Play from recording — short delay, one network fetch"),
+                       QStringLiteral("buffer"));
+    m_dvrMode->addItem(QStringLiteral("Direct playback + recording — no added delay, twice the traffic"),
+                       QStringLiteral("separate"));
+    addField(dvrForm, QStringLiteral("mode"), m_dvrMode,
+             QStringLiteral("DVR mode for new playback sessions. Off keeps the existing direct playback."));
+    m_dvrDirectory = new QLineEdit();
+    m_dvrDirectory->setPlaceholderText(QStringLiteral("Dedicated folder under the system temporary directory"));
+    addField(dvrForm, QStringLiteral("directory"), m_dvrDirectory,
+             QStringLiteral("Folder for session-only DVR buffers. Empty uses the system temporary directory."));
+    m_dvrWindowMinutes = new QSpinBox();
+    m_dvrWindowMinutes->setRange(0, 525600);
+    m_dvrWindowMinutes->setSpecialValueText(QStringLiteral("Unlimited"));
+    m_dvrWindowMinutes->setSuffix(QStringLiteral(" min"));
+    addField(dvrForm, QStringLiteral("window_minutes"), m_dvrWindowMinutes,
+             QStringLiteral("Rolling time retained per pane in minutes. Zero keeps the whole session."));
+    m_dvrDiskLimitMb = new QSpinBox();
+    m_dvrDiskLimitMb->setRange(0, 1048576);
+    m_dvrDiskLimitMb->setSingleStep(256);
+    m_dvrDiskLimitMb->setSpecialValueText(QStringLiteral("Unlimited"));
+    m_dvrDiskLimitMb->setSuffix(QStringLiteral(" MB"));
+    addField(dvrForm, QStringLiteral("disk_limit_mb"), m_dvrDiskLimitMb,
+             QStringLiteral("Total DVR buffer limit across panes in MB. Zero means unlimited."));
+
     // [network]
     QFormLayout* networkForm = addSection(sections, QStringLiteral("[network]"));
     m_cookiesFile = new QLineEdit();
@@ -218,6 +246,11 @@ void SettingsPage::populate(const Config& config)
     m_ffmpegPath->setText(config.media.ffmpegPath);
     m_defaultQuality->setText(config.playback.defaultQuality);
     m_staleUrlMinutes->setValue(config.playback.staleUrlMinutes);
+    const int dvrIndex = m_dvrMode->findData(dvrModeToValue(config.dvr.mode));
+    m_dvrMode->setCurrentIndex(dvrIndex >= 0 ? dvrIndex : 0);
+    m_dvrDirectory->setText(config.dvr.directory);
+    m_dvrWindowMinutes->setValue(config.dvr.windowMinutes);
+    m_dvrDiskLimitMb->setValue(config.dvr.diskLimitMb);
     m_cookiesFile->setText(config.network.cookiesFile);
     m_avatarRefreshHours->setValue(config.avatars.refreshHours);
 
@@ -252,6 +285,10 @@ Config SettingsPage::collect() const
     config.media.ffmpegPath = m_ffmpegPath->text();
     config.playback.defaultQuality = m_defaultQuality->text();
     config.playback.staleUrlMinutes = m_staleUrlMinutes->value();
+    config.dvr.mode = dvrModeFromValue(m_dvrMode->currentData().toString());
+    config.dvr.directory = m_dvrDirectory->text();
+    config.dvr.windowMinutes = m_dvrWindowMinutes->value();
+    config.dvr.diskLimitMb = m_dvrDiskLimitMb->value();
     config.network.cookiesFile = m_cookiesFile->text();
     config.avatars.refreshHours = m_avatarRefreshHours->value();
     config.logging.level = m_loggingLevel->currentText();

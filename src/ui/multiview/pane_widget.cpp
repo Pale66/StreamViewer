@@ -212,6 +212,11 @@ PaneWidget::PaneWidget(const QString& sessionId, PlayerManager& manager, QWidget
 
     buildUi();
     ensureRenderSurface();
+    connect(&m_manager, &PlayerManager::sessionDvrChanged, this, [this](const QString& sessionId) {
+        if (sessionId == m_sessionId) {
+            updateDvrControls();
+        }
+    });
     refresh();
 }
 
@@ -280,9 +285,54 @@ void PaneWidget::buildUi()
 
     outer->addWidget(m_videoArea, 1);
 
-    auto* controlsLayout = new QHBoxLayout(controls);
+    auto* controlsLayout = new QVBoxLayout(controls);
     controlsLayout->setContentsMargins(6, 4, 6, 4);
-    controlsLayout->setSpacing(6);
+    controlsLayout->setSpacing(2);
+
+    m_dvrRow = new QWidget(controls);
+    m_dvrRow->setObjectName(QStringLiteral("dvrRow"));
+    m_dvrRow->setVisible(false);
+    auto* dvrLayout = new QHBoxLayout(m_dvrRow);
+    dvrLayout->setContentsMargins(0, 0, 0, 0);
+    dvrLayout->setSpacing(6);
+
+    m_seekSlider = new QSlider(Qt::Horizontal, m_dvrRow);
+    m_seekSlider->setRange(0, 0);
+    m_seekSlider->setAccessibleName(QStringLiteral("DVR position"));
+    m_seekSlider->setToolTip(QStringLiteral("Seek within the recorded buffer"));
+    m_seekSlider->setStyleSheet(QStringLiteral(
+        "QSlider::groove:horizontal { height: 4px; background: #39404c; border-radius: 2px; }"
+        "QSlider::sub-page:horizontal { background: #3d7eff; border-radius: 2px; }"
+        "QSlider::handle:horizontal { width: 12px; margin: -4px 0; border-radius: 6px; background: #e6e8ec; }"
+        "QSlider::handle:horizontal:hover { background: #ffffff; }"));
+    m_seekPositionLabel = new QLabel(m_dvrRow);
+    m_seekPositionLabel->setMinimumWidth(48);
+    m_seekPositionLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    m_seekPositionLabel->setStyleSheet(QStringLiteral("background: transparent; font-weight: bold;"));
+    m_goLiveButton = new QToolButton(m_dvrRow);
+    m_goLiveButton->setText(QStringLiteral("Go Live"));
+    m_goLiveButton->setAccessibleName(QStringLiteral("Go live"));
+    m_goLiveButton->setToolTip(QStringLiteral("Return to the live edge"));
+    m_goLiveButton->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    m_goLiveButton->setStyleSheet(QStringLiteral(
+        "QToolButton { color: #e6e8ec; padding: 1px 7px; }"
+        "QToolButton:hover { border-color: #37d67a; }"));
+    m_goLiveButton->setVisible(false);
+    m_dvrNoticeLabel = new QLabel(m_dvrRow);
+    m_dvrNoticeLabel->setStyleSheet(QStringLiteral("color: #f2b84b; background: transparent;"));
+    m_dvrNoticeLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    m_dvrNoticeLabel->setVisible(false);
+
+    dvrLayout->addWidget(m_seekSlider, 1);
+    dvrLayout->addWidget(m_seekPositionLabel);
+    dvrLayout->addWidget(m_goLiveButton);
+    dvrLayout->addWidget(m_dvrNoticeLabel, 1);
+    controlsLayout->addWidget(m_dvrRow);
+
+    auto* buttonsRow = new QWidget(controls);
+    auto* buttonsLayout = new QHBoxLayout(buttonsRow);
+    buttonsLayout->setContentsMargins(0, 0, 0, 0);
+    buttonsLayout->setSpacing(6);
 
     m_playButton = createControlButton(controls, QStringLiteral("Play"),
                                        standardControlIcon(this, QStyle::SP_MediaPlay, controlIconColor()),
@@ -339,19 +389,20 @@ void PaneWidget::buildUi()
         standardControlIcon(this, QStyle::SP_DialogCloseButton, QColor(0xff, 0x6b, 0x6b)),
         QStringLiteral("Disconnect and close this pane"));
 
-    controlsLayout->addWidget(m_playButton);
-    controlsLayout->addWidget(m_pauseButton);
-    controlsLayout->addWidget(m_stopButton);
-    controlsLayout->addWidget(m_restartButton);
-    controlsLayout->addWidget(m_titleLabel, 1);
-    controlsLayout->addWidget(m_uptimeLabel);
-    controlsLayout->addWidget(m_stateLabel);
-    controlsLayout->addWidget(m_qualityCombo);
-    controlsLayout->addWidget(m_muteButton);
-    controlsLayout->addWidget(m_volumeSlider);
-    controlsLayout->addWidget(m_maximizeButton);
-    controlsLayout->addWidget(m_fullscreenButton);
-    controlsLayout->addWidget(m_disconnectButton);
+    buttonsLayout->addWidget(m_playButton);
+    buttonsLayout->addWidget(m_pauseButton);
+    buttonsLayout->addWidget(m_stopButton);
+    buttonsLayout->addWidget(m_restartButton);
+    buttonsLayout->addWidget(m_titleLabel, 1);
+    buttonsLayout->addWidget(m_uptimeLabel);
+    buttonsLayout->addWidget(m_stateLabel);
+    buttonsLayout->addWidget(m_qualityCombo);
+    buttonsLayout->addWidget(m_muteButton);
+    buttonsLayout->addWidget(m_volumeSlider);
+    buttonsLayout->addWidget(m_maximizeButton);
+    buttonsLayout->addWidget(m_fullscreenButton);
+    buttonsLayout->addWidget(m_disconnectButton);
+    controlsLayout->addWidget(buttonsRow);
 
     videoLayout->addWidget(m_controls, 0, 0, Qt::AlignBottom);
     // The reveal area is exactly where the bar sits, so the pointer has to
@@ -390,6 +441,20 @@ void PaneWidget::buildUi()
             m_manager.setVolume(m_sessionId, value);
         }
     });
+
+    connect(m_seekSlider, &QSlider::valueChanged, this, [this](int value) {
+        if (m_updating) {
+            return;
+        }
+        updateSeekPositionLabel(value);
+        if (!m_seekSlider->isSliderDown()) {
+            commitDvrSeek(value);
+        }
+    });
+    connect(m_seekSlider, &QSlider::sliderReleased, this, [this]() {
+        commitDvrSeek(m_seekSlider->value());
+    });
+    connect(m_goLiveButton, &QToolButton::clicked, this, [this]() { m_manager.goLive(m_sessionId); });
 
     connect(m_muteButton, &QToolButton::toggled, this, [this](bool muted) {
         if (!m_updating) {
@@ -477,9 +542,12 @@ void PaneWidget::updateControlsVisibility()
         return;
     }
 
-    // An open quality list keeps the bar on screen; the countdown starts over
-    // once it is closed.
-    if (QApplication::activePopupWidget() || !m_controls->isVisible()) {
+    // An open quality list, an active seek drag, or keyboard focus inside the
+    // bar keeps it on screen; the countdown starts over once it is released.
+    QWidget* focus = QApplication::focusWidget();
+    const bool focusInControls = focus && (focus == m_controls || m_controls->isAncestorOf(focus));
+    if (QApplication::activePopupWidget() || focusInControls || m_seekSlider->isSliderDown()
+        || !m_controls->isVisible()) {
         m_outsideTimer.invalidate();
         updateCursorVisibility();
         return;
@@ -627,6 +695,121 @@ void PaneWidget::updateMuteAppearance(bool muted)
                                    : QStringLiteral("Mute this stream"));
 }
 
+namespace {
+
+QString formatDvrTime(double seconds)
+{
+    const int total = qMax(0, static_cast<int>(seconds + 0.5));
+    const int hours = total / 3600;
+    const int minutes = (total % 3600) / 60;
+    const int remainder = total % 60;
+    if (hours > 0) {
+        return QStringLiteral("%1:%2:%3")
+            .arg(hours)
+            .arg(minutes, 2, 10, QLatin1Char('0'))
+            .arg(remainder, 2, 10, QLatin1Char('0'));
+    }
+    return QStringLiteral("%1:%2").arg(minutes).arg(remainder, 2, 10, QLatin1Char('0'));
+}
+
+} // namespace
+
+void PaneWidget::updateDvrControls()
+{
+    const PlayerSession* session = m_manager.session(m_sessionId);
+    if (!session) {
+        m_dvrRow->setVisible(false);
+        return;
+    }
+
+    const DvrPlaybackState& dvr = session->dvr;
+    const bool active = dvr.mode != DvrMode::Off;
+    m_dvrRow->setVisible(active);
+    if (!active) {
+        m_barHeight = qMax(m_controls->sizeHint().height(), m_controls->minimumSizeHint().height());
+        return;
+    }
+
+    const bool hasContent = dvr.available && dvr.rangeEnd > dvr.rangeStart;
+    m_seekSlider->setEnabled(hasContent);
+    m_seekPositionLabel->setVisible(hasContent);
+    m_seekSlider->setVisible(hasContent);
+    const bool separateBuffered = dvr.mode == DvrMode::Separate
+        && (dvr.source == DvrSource::Buffer
+            || (dvr.source == DvrSource::Direct && session->pendingResumePosition >= 0.0));
+    m_goLiveButton->setVisible(separateBuffered || (dvr.mode == DvrMode::Buffer && dvr.behindLive));
+
+    const QString notice = dvr.notice;
+    m_dvrNoticeLabel->setText(notice);
+    m_dvrNoticeLabel->setToolTip(notice);
+    m_dvrNoticeLabel->setVisible(!notice.isEmpty());
+
+    if (hasContent) {
+        const int rangeStart = static_cast<int>(qMax(0.0, dvr.rangeStart) * 1000.0);
+        const int rangeEnd = static_cast<int>(qMax(0.0, dvr.rangeEnd) * 1000.0);
+        const int maxPosition = qMax(rangeStart, rangeEnd);
+        m_updating = true;
+        if (m_seekSlider->maximum() != maxPosition) {
+            m_seekSlider->setRange(rangeStart, maxPosition);
+        } else if (m_seekSlider->minimum() != rangeStart) {
+            m_seekSlider->setMinimum(rangeStart);
+        }
+        if (!m_seekSlider->isSliderDown()) {
+            m_seekSlider->setValue(qBound(rangeStart, static_cast<int>(dvr.position * 1000.0), maxPosition));
+        }
+        m_updating = false;
+
+        const double position = m_seekSlider->value() / 1000.0;
+        updateSeekPositionLabel(m_seekSlider->value());
+
+        const QString rangeText = QStringLiteral("Buffered %1 to %2")
+            .arg(formatDvrTime(dvr.rangeStart), formatDvrTime(dvr.rangeEnd));
+        const double behind = qMax(0.0, dvr.rangeEnd - position);
+        const QString behindText = dvr.behindLive && behind > 0.5
+            ? QStringLiteral("%1 behind live").arg(formatDvrTime(behind))
+            : QStringLiteral("at the recorded edge");
+        m_seekSlider->setAccessibleDescription(QStringLiteral("%1, %2").arg(rangeText, behindText));
+        m_seekSlider->setToolTip(QStringLiteral("%1 · %2").arg(rangeText, behindText));
+    } else {
+        m_seekSlider->setRange(0, 0);
+        m_seekPositionLabel->setText(QString());
+    }
+
+    m_barHeight = qMax(m_controls->sizeHint().height(), m_controls->minimumSizeHint().height());
+}
+
+void PaneWidget::updateSeekPositionLabel(int sliderSeconds)
+{
+    const PlayerSession* session = m_manager.session(m_sessionId);
+    if (!session) {
+        return;
+    }
+
+    const DvrPlaybackState& dvr = session->dvr;
+    const double position = sliderSeconds / 1000.0;
+    const double behind = qMax(0.0, dvr.rangeEnd - position);
+    if (dvr.behindLive && behind > 0.5) {
+        m_seekPositionLabel->setText(QStringLiteral("%1 (−%2)")
+                                         .arg(formatDvrTime(position), formatDvrTime(behind)));
+        m_seekPositionLabel->setToolTip(
+            QStringLiteral("%1 behind the recorded live edge").arg(formatDvrTime(behind)));
+    } else {
+        m_seekPositionLabel->setText(formatDvrTime(position));
+        m_seekPositionLabel->setToolTip(QStringLiteral("Current recorded position"));
+    }
+    m_seekPositionLabel->setAccessibleName(
+        QStringLiteral("DVR position %1").arg(formatDvrTime(position)));
+}
+
+void PaneWidget::commitDvrSeek(int sliderSeconds)
+{
+    const PlayerSession* session = m_manager.session(m_sessionId);
+    if (!session || session->dvr.mode == DvrMode::Off || !session->dvr.available) {
+        return;
+    }
+    m_manager.seekDvr(m_sessionId, sliderSeconds / 1000.0);
+}
+
 void PaneWidget::updateUptime()
 {
     const PlayerSession* session = m_manager.session(m_sessionId);
@@ -721,6 +904,8 @@ void PaneWidget::refresh()
         setStateMessage(QStringLiteral("Idle"), false);
         break;
     }
+
+    updateDvrControls();
 }
 
 void PaneWidget::updateQualityChoices()
