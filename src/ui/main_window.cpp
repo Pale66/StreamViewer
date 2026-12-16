@@ -175,8 +175,9 @@ void MainWindow::wireServices()
     connect(&m_catalog, &ChannelCatalog::channelUpdated, this, &MainWindow::refreshBrowser);
 
     connect(&m_statusService, &StatusService::statusUpdated, this,
-            [this](qint64 channelId, bool online, const QDateTime& checkedAt) {
-                m_catalog.applyStatus(channelId, online, checkedAt);
+            [this](qint64 channelId, bool online, const QDateTime& startedAt,
+                   const QDateTime& checkedAt) {
+                m_catalog.applyStatus(channelId, online, startedAt, checkedAt);
             });
     connect(&m_statusService, &StatusService::probeFailed, this, [](qint64, const QString&) {});
 

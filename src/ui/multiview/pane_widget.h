@@ -54,6 +54,7 @@ private:
     void updateOverlayStacking();
     void updateQualityChoices();
     void updateMuteAppearance(bool muted);
+    void updateUptime();
     void setStateMessage(const QString& message, bool showRetry);
 
     PlayerManager& m_manager;
@@ -68,6 +69,8 @@ private:
     // Polls the pointer so the bar appears only over its own area; see
     // updateControlsVisibility().
     QTimer* m_revealTimer = nullptr;
+    // Ticks the live uptime once per second while the pane is visible.
+    QTimer* m_uptimeTimer = nullptr;
     // Counts how long the pointer has been away from that area.
     QElapsedTimer m_outsideTimer;
     // Counts how long the pointer has been still, for hiding it in full screen.
@@ -76,6 +79,7 @@ private:
     int m_barHeight = 0;
 
     QLabel* m_titleLabel = nullptr;
+    QLabel* m_uptimeLabel = nullptr;
     QLabel* m_stateLabel = nullptr;
     QToolButton* m_playButton = nullptr;
     QToolButton* m_pauseButton = nullptr;

@@ -18,6 +18,7 @@ set(STREAMVIEWER_TESTS
     test_image
     test_avatar
     test_player_manager
+    test_live_time
 )
 
 foreach(test_name IN LISTS STREAMVIEWER_TESTS)

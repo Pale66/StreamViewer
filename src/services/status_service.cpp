@@ -1,5 +1,6 @@
 #include "services/status_service.h"
 
+#include "core/player/live_time.h"
 #include "services/process_runner.h"
 
 #include <QFileInfo>
@@ -7,6 +8,52 @@
 #include <QTimer>
 
 #include <utility>
+
+namespace {
+
+bool usableField(const QString& value)
+{
+    const QString trimmed = value.trimmed();
+    return !trimmed.isEmpty()
+        && trimmed.compare(QStringLiteral("NA"), Qt::CaseInsensitive) != 0
+        && trimmed.compare(QStringLiteral("None"), Qt::CaseInsensitive) != 0
+        && trimmed.compare(QStringLiteral("null"), Qt::CaseInsensitive) != 0;
+}
+
+} // namespace
+
+StatusProbeResult parseStatusProbeOutput(const QString& output)
+{
+    StatusProbeResult result;
+
+    QString line = output.trimmed();
+    if (line.contains(QLatin1Char('\n'))) {
+        line = line.split(QLatin1Char('\n'), Qt::SkipEmptyParts).last().trimmed();
+    }
+    if (line.isEmpty()) {
+        return result;
+    }
+
+    const QStringList fields = line.split(QLatin1Char('|'));
+    result.online = fields.first().trimmed().compare(QStringLiteral("True"), Qt::CaseInsensitive) == 0;
+    if (!result.online) {
+        return result;
+    }
+
+    // release_timestamp is the start of the broadcast on YouTube and Kick;
+    // Twitch only fills timestamp, which carries the same meaning there.
+    for (int index = 1; index < fields.size() && !result.startedAt.isValid(); ++index) {
+        if (!usableField(fields.at(index))) {
+            continue;
+        }
+        bool ok = false;
+        const qint64 seconds = fields.at(index).trimmed().toLongLong(&ok);
+        if (ok) {
+            result.startedAt = live_time::fromEpochSeconds(seconds);
+        }
+    }
+    return result;
+}
 
 StatusService::StatusService(ProcessRunner& runner, QString ytdlpPath, QString cookiesFile, QObject* parent)
     : QObject(parent)
@@ -111,7 +158,8 @@ void StatusService::startProbe(Entry& entry)
     arguments << QStringLiteral("--no-config") << QStringLiteral("--no-warnings")
               << QStringLiteral("--no-playlist") << QStringLiteral("--simulate")
               << QStringLiteral("--socket-timeout") << QStringLiteral("20")
-              << QStringLiteral("--print") << QStringLiteral("%(is_live)s");
+              << QStringLiteral("--print")
+              << QStringLiteral("%(is_live)s|%(release_timestamp)s|%(timestamp)s");
     if (!m_cookiesFile.isEmpty() && QFileInfo::exists(m_cookiesFile)) {
         arguments << QStringLiteral("--cookies") << m_cookiesFile;
     }
@@ -152,18 +200,12 @@ void StatusService::onFinished(const QString& jobId, const ProcessResult& result
         // A normal non-zero exit usually means that the channel is not live.
     }
 
-    QString output = QString::fromUtf8(result.standardOutput).trimmed();
-    if (output.contains(QLatin1Char('\n'))) {
-        const QStringList lines = output.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
-        output = lines.last().trimmed();
-    }
-
-    const bool online = output.compare(QStringLiteral("True"), Qt::CaseInsensitive) == 0;
+    const StatusProbeResult probe = parseStatusProbeOutput(QString::fromUtf8(result.standardOutput));
 
     entry->failures = 0;
     entry->nextDue = now.addSecs(m_intervalSeconds);
 
-    emit statusUpdated(entry->channelId, online, now);
+    emit statusUpdated(entry->channelId, probe.online, probe.startedAt, now);
 }
 
 StatusService::Entry* StatusService::entryForJob(const QString& jobId)

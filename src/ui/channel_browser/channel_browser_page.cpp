@@ -178,6 +178,17 @@ ChannelBrowserPage::ChannelBrowserPage(const PlatformRegistry& registry, Channel
     connect(addButton, &QPushButton::clicked, this, &ChannelBrowserPage::submitUrl);
     connect(m_urlInput, &QLineEdit::returnPressed, this, &ChannelBrowserPage::submitUrl);
 
+    // Keeps the live uptime on the tiles moving between status probes without
+    // any network or subprocess work.
+    m_uptimeTimer = new QTimer(this);
+    m_uptimeTimer->setInterval(30000);
+    connect(m_uptimeTimer, &QTimer::timeout, this, [this]() {
+        for (ChannelTile* tile : std::as_const(m_tiles)) {
+            tile->updateLiveUptime();
+        }
+    });
+    m_uptimeTimer->start();
+
     rebuildTiles();
 }
 
@@ -198,7 +209,18 @@ void ChannelBrowserPage::resizeEvent(QResizeEvent* event)
 void ChannelBrowserPage::showEvent(QShowEvent* event)
 {
     QWidget::showEvent(event);
+    if (m_uptimeTimer) {
+        m_uptimeTimer->start();
+    }
     QTimer::singleShot(0, this, &ChannelBrowserPage::updateTileSizes);
+}
+
+void ChannelBrowserPage::hideEvent(QHideEvent* event)
+{
+    if (m_uptimeTimer) {
+        m_uptimeTimer->stop();
+    }
+    QWidget::hideEvent(event);
 }
 
 void ChannelBrowserPage::setChannels(const QList<Channel>& sortedChannels)

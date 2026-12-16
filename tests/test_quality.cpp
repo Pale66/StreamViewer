@@ -5,6 +5,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTest>
+#include <QTimeZone>
 
 namespace {
 
@@ -34,6 +35,9 @@ private slots:
     void mapsQualityToSelector();
     void mapsQualityIdToSelector();
     void pagePlaybackUsesResolvedVideoPage();
+    void liveStartUsesReleaseTimestamp();
+    void liveStartFallsBackToTimestamp();
+    void liveStartIgnoresUnavailableStart();
     void stalenessUsesExtractionTime();
 };
 
@@ -165,6 +169,61 @@ void QualityTest::pagePlaybackUsesResolvedVideoPage()
     QVERIFY2(fallback.ok, qPrintable(fallback.error));
     QCOMPARE(fallback.stream.playbackUrl, QStringLiteral("https://www.youtube.com/@channel/live"));
     QVERIFY(fallback.stream.useMpvYtdl);
+}
+
+void QualityTest::liveStartUsesReleaseTimestamp()
+{
+    QJsonObject root;
+    root.insert(QStringLiteral("is_live"), true);
+    root.insert(QStringLiteral("release_timestamp"), 1797371258.0);
+    root.insert(QStringLiteral("timestamp"), 1797329553.0);
+    root.insert(QStringLiteral("url"), QStringLiteral("https://example/direct"));
+
+    const StreamParseResult parsed = parseYtdlpJson(
+        QJsonDocument(root).toJson(), QStringLiteral("https://www.youtube.com/@channel/live"), false,
+        QStringLiteral("best"));
+    QVERIFY2(parsed.ok, qPrintable(parsed.error));
+    QCOMPARE(parsed.stream.startedAt, QDateTime::fromSecsSinceEpoch(1797371258, QTimeZone::UTC));
+}
+
+void QualityTest::liveStartFallsBackToTimestamp()
+{
+    // Twitch fills only timestamp, which carries the broadcast start there.
+    QJsonObject root;
+    root.insert(QStringLiteral("is_live"), true);
+    root.insert(QStringLiteral("release_timestamp"), QStringLiteral("NA"));
+    root.insert(QStringLiteral("timestamp"), QStringLiteral("1797358869"));
+    root.insert(QStringLiteral("url"), QStringLiteral("https://example/direct"));
+
+    const StreamParseResult parsed = parseYtdlpJson(
+        QJsonDocument(root).toJson(), QStringLiteral("https://www.twitch.tv/channel"), false,
+        QStringLiteral("best"));
+    QVERIFY2(parsed.ok, qPrintable(parsed.error));
+    QCOMPARE(parsed.stream.startedAt, QDateTime::fromSecsSinceEpoch(1797358869, QTimeZone::UTC));
+}
+
+void QualityTest::liveStartIgnoresUnavailableStart()
+{
+    QJsonObject root;
+    root.insert(QStringLiteral("is_live"), true);
+    root.insert(QStringLiteral("release_timestamp"), QStringLiteral("NA"));
+    root.insert(QStringLiteral("timestamp"), QStringLiteral("NA"));
+    root.insert(QStringLiteral("url"), QStringLiteral("https://example/direct"));
+
+    const StreamParseResult live = parseYtdlpJson(
+        QJsonDocument(root).toJson(), QStringLiteral("https://www.twitch.tv/channel"), false,
+        QStringLiteral("best"));
+    QVERIFY2(live.ok, qPrintable(live.error));
+    QVERIFY(!live.stream.startedAt.isValid());
+
+    // An offline stream never reports a start time, even when one is present.
+    root.insert(QStringLiteral("is_live"), false);
+    root.insert(QStringLiteral("timestamp"), 1797358869.0);
+    const StreamParseResult offline = parseYtdlpJson(
+        QJsonDocument(root).toJson(), QStringLiteral("https://www.twitch.tv/channel"), false,
+        QStringLiteral("best"));
+    QVERIFY2(offline.ok, qPrintable(offline.error));
+    QVERIFY(!offline.stream.startedAt.isValid());
 }
 
 void QualityTest::stalenessUsesExtractionTime()

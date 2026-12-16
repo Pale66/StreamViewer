@@ -10,11 +10,13 @@ class ChannelCatalog;
 class ChannelTile;
 class PlatformRegistry;
 class QGridLayout;
+class QHideEvent;
 class QLabel;
 class QLineEdit;
 class QResizeEvent;
 class QScrollArea;
 class QShowEvent;
+class QTimer;
 class QToolButton;
 class QVBoxLayout;
 
@@ -52,6 +54,7 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
     void showEvent(QShowEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
 
 private:
     void rebuildTiles();
@@ -83,4 +86,5 @@ private:
     QHash<qint64, ChannelTile*> m_tiles;
     QHash<qint64, QImage> m_previews;
     QHash<qint64, QImage> m_avatars;
+    QTimer* m_uptimeTimer = nullptr;
 };

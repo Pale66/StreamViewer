@@ -20,6 +20,9 @@ struct Channel
     QString thumbnailUrl;
     bool online = false;
     QDateTime lastChecked;
+    // Start of the current live broadcast when the platform exposes it. It is
+    // refreshed by status probing and never persisted.
+    QDateTime liveSince;
     QDateTime addedAt;
 
     bool isValid() const

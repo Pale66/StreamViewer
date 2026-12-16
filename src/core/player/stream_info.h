@@ -27,6 +27,9 @@ struct StreamInfo
     QString playbackUrl;
     bool useMpvYtdl = false;
     bool live = true;
+    // Start of the current live broadcast, when the platform exposes it.
+    // Invalid for offline or scheduled streams.
+    QDateTime startedAt;
     QDateTime extractedAt;
     QList<QualityOption> qualities;
     QString qualityId = QStringLiteral("best");

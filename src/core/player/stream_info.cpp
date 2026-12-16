@@ -1,5 +1,7 @@
 #include "core/player/stream_info.h"
 
+#include "core/player/live_time.h"
+
 #include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -24,6 +26,32 @@ double numberValue(const QJsonObject& object, const QString& key)
         return ok ? parsed : 0.0;
     }
     return 0.0;
+}
+
+// yt-dlp reports the start of the current broadcast in different fields:
+// YouTube and Kick set release_timestamp, while Twitch only sets timestamp
+// (the stream's createdAt). Both carry epoch seconds.
+QDateTime liveStartFrom(const QJsonObject& object)
+{
+    for (const QString& key : {QStringLiteral("release_timestamp"), QStringLiteral("timestamp")}) {
+        const QJsonValue value = object.value(key);
+        qint64 seconds = 0;
+        if (value.isDouble()) {
+            seconds = static_cast<qint64>(value.toDouble());
+        } else {
+            bool ok = false;
+            seconds = value.toString().trimmed().toLongLong(&ok);
+            if (!ok) {
+                continue;
+            }
+        }
+
+        const QDateTime parsed = live_time::fromEpochSeconds(seconds);
+        if (parsed.isValid()) {
+            return parsed;
+        }
+    }
+    return QDateTime();
 }
 
 int fpsBucket(double fps)
@@ -220,6 +248,9 @@ StreamParseResult parseYtdlpJson(const QByteArray& json,
         stream.title = object.value(QStringLiteral("id")).toString();
     }
     stream.live = object.value(QStringLiteral("is_live")).toBool(false);
+    if (stream.live) {
+        stream.startedAt = liveStartFrom(object);
+    }
     stream.extractedAt = QDateTime::currentDateTimeUtc();
     // yt-dlp may resolve a channel or "/live" URL to a concrete video page.
     // Prefer that page for page-based playback so the player opens the exact

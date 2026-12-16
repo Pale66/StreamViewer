@@ -1,7 +1,10 @@
 #include "ui/channel_browser/channel_tile.h"
 
+#include "core/player/live_time.h"
+
 #include <QContextMenuEvent>
 #include <QFont>
+#include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
@@ -11,6 +14,7 @@
 #include <QPainterPath>
 #include <QPixmap>
 #include <QResizeEvent>
+#include <QStringList>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -131,13 +135,15 @@ void ChannelTile::setChannel(const Channel& channel)
     m_channelId = channel.id;
     m_online = channel.online;
     m_displayName = channel.displayName;
+    m_channelUrl = channel.canonicalUrl;
+    m_liveSince = channel.liveSince;
 
     m_nameLabel->setText(channel.displayName);
     m_platformLabel->setText(channel.platformId);
     m_statusLabel->setText(channel.online ? QStringLiteral("● Online") : QStringLiteral("● Offline"));
     m_statusLabel->setStyleSheet(channel.online ? QStringLiteral("color: #37d67a;")
                                                 : QStringLiteral("color: #7a7f8a;"));
-    setToolTip(QStringLiteral("%1\n%2").arg(channel.displayName, channel.canonicalUrl));
+    updateToolTip();
     setAccessibleName(QStringLiteral("%1, %2, %3")
                           .arg(channel.displayName, channel.platformId,
                                channel.online ? QStringLiteral("online") : QStringLiteral("offline")));
@@ -145,6 +151,26 @@ void ChannelTile::setChannel(const Channel& channel)
                                             "Use the add button to open it without switching views."));
 
     refreshPreview();
+}
+
+void ChannelTile::updateLiveUptime()
+{
+    updateToolTip();
+    refreshPreview();
+}
+
+void ChannelTile::updateToolTip()
+{
+    const QString uptime = m_online
+        ? live_time::formatUptime(m_liveSince, QDateTime::currentDateTimeUtc(), false)
+        : QString();
+
+    QStringList lines {m_displayName};
+    if (!uptime.isEmpty()) {
+        lines.append(QStringLiteral("Live for %1").arg(uptime));
+    }
+    lines.append(m_channelUrl);
+    setToolTip(lines.join(QLatin1Char('\n')));
 }
 
 void ChannelTile::setCompact(bool compact)
@@ -415,6 +441,22 @@ QImage ChannelTile::renderCompactAvatar(const QSize& size) const
         painter.drawText(avatarRect, Qt::AlignCenter, initial);
     }
     painter.restore();
+
+    // Compact tiles have no info block, so the uptime is a small pill over the
+    // bottom of the avatar.
+    const QString uptime = live_time::formatUptime(m_liveSince, QDateTime::currentDateTimeUtc(), false);
+    if (m_online && !uptime.isEmpty()) {
+        QFont badgeFont = font();
+        badgeFont.setBold(true);
+        badgeFont.setPixelSize(qMax(8, qRound(side * 0.14)));
+        const QFontMetrics metrics(badgeFont);
+        const qreal padding = qMax(4.0, side * 0.06);
+        const qreal badgeWidth = metrics.horizontalAdvance(uptime) + padding * 2.0;
+        const qreal badgeHeight = metrics.height() + 2.0;
+        const QRectF badge((size.width() - badgeWidth) / 2.0,
+                           size.height() - badgeHeight - 1.0, badgeWidth, badgeHeight);
+        paintLiveBadge(painter, badge, badgeFont, uptime);
+    }
     return canvas;
 }
 
@@ -434,7 +476,35 @@ void ChannelTile::applyLivePreview()
     const QRect crop((scaled.width() - target.width()) / 2,
                      (scaled.height() - target.height()) / 2,
                      target.width(), target.height());
-    m_previewLabel->setPixmap(QPixmap::fromImage(scaled.copy(crop)));
+    QImage composed = scaled.copy(crop);
+
+    // The live uptime belongs to the preview itself, so it is drawn into the
+    // frame and refreshed together with it.
+    const QString uptime = live_time::formatUptime(m_liveSince, QDateTime::currentDateTimeUtc(), false);
+    if (!uptime.isEmpty()) {
+        QPainter painter(&composed);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        QFont badgeFont = font();
+        badgeFont.setBold(true);
+        badgeFont.setPixelSize(qBound(9, qRound(target.height() * 0.08), 14));
+        const QFontMetrics metrics(badgeFont);
+        const QString text = QStringLiteral("LIVE %1").arg(uptime);
+        const QRectF badge(6, 6, metrics.horizontalAdvance(text) + 12, metrics.height() + 6);
+        paintLiveBadge(painter, badge, badgeFont, text);
+    }
+
+    m_previewLabel->setPixmap(QPixmap::fromImage(composed));
+}
+
+void ChannelTile::paintLiveBadge(QPainter& painter, const QRectF& rect, const QFont& badgeFont,
+                                 const QString& text) const
+{
+    painter.setFont(badgeFont);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(0, 0, 0, 170));
+    painter.drawRoundedRect(rect, 3, 3);
+    painter.setPen(QColor(0x37, 0xd6, 0x7a));
+    painter.drawText(rect, Qt::AlignCenter, text);
 }
 
 QImage ChannelTile::renderAvatarCard(const QImage& avatar, const QSize& size) const

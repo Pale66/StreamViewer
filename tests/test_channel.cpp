@@ -179,15 +179,22 @@ void ChannelTest::catalogAppliesStatus()
 
     const qint64 channelId = catalog.channels().first().id;
     const QDateTime checkedAt = QDateTime::fromString(QStringLiteral("2026-12-11T10:00:00Z"), Qt::ISODate);
+    const QDateTime startedAt = checkedAt.addSecs(-3 * 3600);
     QSignalSpy updatedSpy(&catalog, &ChannelCatalog::channelUpdated);
 
-    QVERIFY(catalog.applyStatus(channelId, true, checkedAt));
+    QVERIFY(catalog.applyStatus(channelId, true, startedAt, checkedAt));
     QCOMPARE(updatedSpy.count(), 1);
     QCOMPARE(store.updateStatusCalls, 1);
     QVERIFY(catalog.find(channelId)->online);
     QCOMPARE(catalog.find(channelId)->lastChecked, checkedAt);
+    QCOMPARE(catalog.find(channelId)->liveSince, startedAt);
 
-    QVERIFY(!catalog.applyStatus(9999, true, checkedAt));
+    // Going offline drops the broadcast start time.
+    QVERIFY(catalog.applyStatus(channelId, false, startedAt, checkedAt.addSecs(60)));
+    QVERIFY(!catalog.find(channelId)->online);
+    QVERIFY(!catalog.find(channelId)->liveSince.isValid());
+
+    QVERIFY(!catalog.applyStatus(9999, true, startedAt, checkedAt));
 }
 
 QTEST_GUILESS_MAIN(ChannelTest)

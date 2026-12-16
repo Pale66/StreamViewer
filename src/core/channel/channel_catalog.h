@@ -27,7 +27,8 @@ public:
 
     bool add(const ChannelUrl& url, QString* error = nullptr);
     bool remove(qint64 channelId, QString* error = nullptr);
-    bool applyStatus(qint64 channelId, bool online, const QDateTime& checkedAt);
+    bool applyStatus(qint64 channelId, bool online, const QDateTime& startedAt,
+                     const QDateTime& checkedAt);
 
 signals:
     void channelsChanged();

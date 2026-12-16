@@ -2,11 +2,14 @@
 
 #include "core/channel/channel.h"
 
+#include <QDateTime>
 #include <QFrame>
 #include <QImage>
 #include <QString>
 
+class QFont;
 class QLabel;
+class QPainter;
 class QToolButton;
 class QVBoxLayout;
 
@@ -34,6 +37,8 @@ public:
     void setAvatar(const QImage& image);
     void clearPreview();
     void clearAvatar();
+    // Re-renders the live uptime from the stored start time. No network access.
+    void updateLiveUptime();
 
     qint64 channelId() const { return m_channelId; }
 
@@ -53,6 +58,9 @@ private:
     void refreshCompactAvatar();
     void applyLivePreview();
     void updateAddButtonStyle();
+    void updateToolTip();
+    void paintLiveBadge(QPainter& painter, const QRectF& rect, const QFont& badgeFont,
+                        const QString& text) const;
     QImage renderAvatarCard(const QImage& avatar, const QSize& size) const;
     QImage renderOfflinePlaceholder(const QSize& size) const;
     QImage renderCompactAvatar(const QSize& size) const;
@@ -61,6 +69,8 @@ private:
     bool m_online = false;
     bool m_compact = false;
     QString m_displayName;
+    QString m_channelUrl;
+    QDateTime m_liveSince;
     QImage m_preview;
     QImage m_avatar;
     QVBoxLayout* m_layout = nullptr;

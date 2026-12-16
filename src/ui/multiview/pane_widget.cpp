@@ -1,5 +1,6 @@
 #include "ui/multiview/pane_widget.h"
 
+#include "core/player/live_time.h"
 #include "core/player/player_manager.h"
 #include "core/player/player_session.h"
 #include "players/mpv/mpv_backend.h"
@@ -272,6 +273,11 @@ void PaneWidget::buildUi()
     m_titleLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     m_titleLabel->setStyleSheet(QStringLiteral("color: #e6e8ec; font-weight: bold; background: transparent;"));
 
+    m_uptimeLabel = new QLabel(controls);
+    m_uptimeLabel->setStyleSheet(
+        QStringLiteral("color: #37d67a; font-weight: bold; background: transparent;"));
+    m_uptimeLabel->setVisible(false);
+
     m_stateLabel = new QLabel(controls);
     m_stateLabel->setStyleSheet(QStringLiteral("color: #9aa0ab; background: transparent;"));
 
@@ -309,6 +315,7 @@ void PaneWidget::buildUi()
     controlsLayout->addWidget(m_stopButton);
     controlsLayout->addWidget(m_restartButton);
     controlsLayout->addWidget(m_titleLabel, 1);
+    controlsLayout->addWidget(m_uptimeLabel);
     controlsLayout->addWidget(m_stateLabel);
     controlsLayout->addWidget(m_qualityCombo);
     controlsLayout->addWidget(m_muteButton);
@@ -322,6 +329,10 @@ void PaneWidget::buildUi()
     // reach the bottom strip of the pane to bring it back.
     m_barHeight = qMax(m_controls->sizeHint().height(), m_controls->minimumSizeHint().height());
     updateOverlayStacking();
+
+    m_uptimeTimer = new QTimer(this);
+    m_uptimeTimer->setInterval(1000);
+    connect(m_uptimeTimer, &QTimer::timeout, this, &PaneWidget::updateUptime);
 
     connect(m_playButton, &QToolButton::clicked, this, [this]() { m_manager.play(m_sessionId); });
     connect(m_pauseButton, &QToolButton::clicked, this, [this]() { m_manager.pause(m_sessionId); });
@@ -541,6 +552,32 @@ void PaneWidget::updateMuteAppearance(bool muted)
                                    : QStringLiteral("Mute this stream"));
 }
 
+void PaneWidget::updateUptime()
+{
+    const PlayerSession* session = m_manager.session(m_sessionId);
+    const QDateTime startedAt = session ? session->stream.startedAt : QDateTime();
+
+    // The start time describes the broadcast that is currently loaded. It is
+    // stale once playback was stopped or failed, so the label is hidden then.
+    const bool hasBroadcast = session
+        && (session->state == PlaybackState::Playing || session->state == PlaybackState::Paused
+            || session->state == PlaybackState::Starting);
+    const QString uptime = hasBroadcast
+        ? live_time::formatUptime(startedAt, QDateTime::currentDateTimeUtc(), true)
+        : QString();
+
+    m_uptimeLabel->setVisible(!uptime.isEmpty());
+    m_uptimeLabel->setText(uptime.isEmpty() ? QString() : QStringLiteral("LIVE %1").arg(uptime));
+
+    if (!uptime.isEmpty() && isVisible()) {
+        if (!m_uptimeTimer->isActive()) {
+            m_uptimeTimer->start();
+        }
+    } else {
+        m_uptimeTimer->stop();
+    }
+}
+
 void PaneWidget::refresh()
 {
     const PlayerSession* session = m_manager.session(m_sessionId);
@@ -555,6 +592,7 @@ void PaneWidget::refresh()
     m_titleLabel->setText(m_channel.displayName);
     m_titleLabel->setToolTip(session->stream.title.isEmpty() ? m_channel.canonicalUrl : session->stream.title);
     m_stateLabel->setText(playbackStateName(session->state));
+    updateUptime();
 
     updateQualityChoices();
 
@@ -675,12 +713,14 @@ void PaneWidget::showEvent(QShowEvent* event)
     m_outsideTimer.invalidate();
     m_lastCursorPos = QCursor::pos();
     m_cursorIdleTimer.restart();
+    updateUptime();
 }
 
 void PaneWidget::hideEvent(QHideEvent* event)
 {
     QFrame::hideEvent(event);
     m_revealTimer->stop();
+    m_uptimeTimer->stop();
     m_outsideTimer.invalidate();
     setControlsVisible(false);
     // A hidden pane is not under the pointer, so never leave a blank cursor set.
