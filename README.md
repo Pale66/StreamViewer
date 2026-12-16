@@ -32,6 +32,7 @@ The application is implemented end to end and the unit tests pass locally. Remai
 ### Player
 
 - Streams are arranged by a custom split-tree layout. Panes always fill the workspace and can be resized by dragging the splitter handles.
+- Existing panes can be dragged from their video or status area, though not from the control bar or the retry button. Dropping on the middle 40% of another pane swaps the two streams between their current places without changing any sizes or split ratios. Dropping on the left, right, top, or bottom zone moves the dragged stream instead: its old slot closes and the sibling expands, then the target splits 50/50 on that side. Dropping on the dragged pane itself, a splitter gap, or outside the workspace cancels. Existing-pane dragging is disabled while a pane is maximized or in full screen. The streams keep playing the whole time; only pane placement changes.
 - Multiple streams play simultaneously in one window. Pane count is not hard-capped.
 - Every pane has its own play/pause, stop, restart, quality, disconnect, volume, mute, maximize, and full screen controls, shown as icons with tooltips and accessible names. The play and pause button swap based on whether the stream is playing.
 - The control bar is a semi-transparent overlay on the bottom edge of the video, so the stream keeps the full pane height. It is shown while the pointer is over that bottom strip and disappears two seconds after the pointer leaves it; an open quality list keeps it on screen. Next to the playback state the bar shows how long the current broadcast has been live, with seconds, refreshed on every start and restart.
@@ -71,7 +72,7 @@ The application is implemented end to end and the unit tests pass locally. Remai
 
 To add a channel, paste its URL into the input above the channel list and press Enter or click **Add**. The channel is saved locally immediately. The toggle button in the top-left corner of the Player page opens or closes the one-column sidebar; the expand button at its bottom opens the full-page browser.
 
-To watch streams, click a channel tile, or use the `+` overlay button to add it while staying in the sidebar. Add more channels to build a tiled layout. From the Player page you can also drag a sidebar tile onto an existing pane: the highlighted half shows where the new pane will appear, splitting the target on its left, right, top, or bottom. Drag the handles between panes, or between the Player and the sidebar, to resize them; dragging the sidebar narrow enough switches its tiles to avatars.
+To watch streams, click a channel tile, or use the `+` overlay button to add it while staying in the sidebar. Add more channels to build a tiled layout. From the Player page you can also drag a sidebar tile onto an existing pane: the highlighted half shows where the new pane will appear, splitting the target on its left, right, top, or bottom. To rearrange open streams, drag one pane by its video or status area onto another: drop in the middle to swap the two streams in place, or drop on a side to move the dragged stream there while its old slot closes. Drag the handles between panes, or between the Player and the sidebar, to resize them; dragging the sidebar narrow enough switches its tiles to avatars.
 
 Tiles are keyboard accessible: Enter or Space opens the focused tile, and the Menu key or Shift+F10 opens its context menu.
 
@@ -193,7 +194,7 @@ cmake --build --preset dev-debug
 ctest --preset dev-debug
 ```
 
-Coverage includes URL recognition and channel identity parsing for all three platforms, channel drag payloads, avatar lookup sources, sorting and duplicate detection, quality mapping from yt-dlp formats, split-tree operations, geometry, and side-aware drop placement, settings persistence and legacy configuration migration, SQLite migrations and persistence (including stored avatars), and the `PlayerManager` lifecycle against a fake backend.
+Coverage includes URL recognition and channel identity parsing for all three platforms, channel and pane drag payloads, avatar lookup sources, sorting and duplicate detection, quality mapping from yt-dlp formats, split-tree operations, geometry, side-aware drop placement, pane swapping and relocation, settings persistence and legacy configuration migration, SQLite migrations and persistence (including stored avatars), and the `PlayerManager` lifecycle against a fake backend.
 
 ## Package
 
