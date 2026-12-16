@@ -72,11 +72,19 @@ protected:
     void dropEvent(QDropEvent* event) override;
 
 private:
+    enum class DropKind {
+        None,
+        Channel,
+        Pane,
+    };
+
     void relayout();
     void updateCursor(const QPoint& position);
     const LayoutTree::SplitLine* hitTest(const QPoint& position) const;
     bool decodeDropChannel(const QMimeData* mimeData, qint64* channelId) const;
-    bool updateDropPreview(qint64 channelId, const QPointF& position);
+    bool decodeDropSession(const QMimeData* mimeData, QString* sessionId) const;
+    bool updateChannelDropPreview(qint64 channelId, const QPointF& position);
+    bool updatePaneDropPreview(const QString& sourceSessionId, const QPointF& position);
     void clearDropPreview();
 
     LayoutTree m_tree;
@@ -85,8 +93,11 @@ private:
     QString m_focusedSession;
     std::function<bool(qint64)> m_channelInsertValidator;
     QWidget* m_dropIndicator = nullptr;
+    DropKind m_dropKind = DropKind::None;
+    QString m_dropSourceSession;
     QString m_dropTargetSession;
     std::optional<LayoutTree::Side> m_dropSide;
+    std::optional<LayoutTree::DropZone> m_dropZone;
     QList<LayoutTree::SplitLine> m_splitLines;
     bool m_dragging = false;
     bool m_hoveringHandle = false;

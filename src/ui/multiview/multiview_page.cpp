@@ -116,6 +116,7 @@ PaneWidget* MultiViewPage::createPane(const QString& sessionId)
     });
     connect(pane, &PaneWidget::maximizeRequested, this, &MultiViewPage::toggleMaximize);
     connect(pane, &PaneWidget::fullscreenRequested, this, &MultiViewPage::toggleFullscreen);
+    pane->setDragEnabled(m_focusMode == FocusMode::None);
     return pane;
 }
 
@@ -236,6 +237,14 @@ void MultiViewPage::setFocusMode(FocusMode mode, const QString& sessionId)
     }
 
     m_layout->setFocusedPane(m_focusSession);
+
+    // Existing-pane dragging only makes sense in the tiled workspace. Sidebar
+    // channel drops are still handled by LayoutView while maximized.
+    for (PaneWidget* pane : std::as_const(m_panes)) {
+        if (pane) {
+            pane->setDragEnabled(mode == FocusMode::None);
+        }
+    }
 
     if (PaneWidget* pane = m_panes.value(m_focusSession)) {
         pane->setFocusState(mode == FocusMode::Maximized, mode == FocusMode::Fullscreen);

@@ -3,6 +3,7 @@
 #include "core/player/live_time.h"
 #include "core/player/player_manager.h"
 #include "core/player/player_session.h"
+#include "core/player/session_drag.h"
 #include "players/mpv/mpv_backend.h"
 #include "players/mpv/mpv_render_widget.h"
 
@@ -10,12 +11,15 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QCursor>
+#include <QDrag>
 #include <QEvent>
 #include <QGridLayout>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
+#include <QMimeData>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPixmap>
 #include <QScreen>
@@ -169,6 +173,31 @@ public:
 private:
     QWidget* m_anchor = nullptr;
 };
+
+// A small name badge follows the pointer while an existing pane is dragged.
+QPixmap makePaneDragPixmap(const QString& displayName)
+{
+    QFont font;
+    font.setBold(true);
+    font.setPointSize(9);
+    const QFontMetrics metrics(font);
+    const QString text = metrics.elidedText(displayName, Qt::ElideRight, 180);
+    const QSize size(qBound(80, metrics.horizontalAdvance(text) + 28, 220), 34);
+
+    QPixmap pixmap(size);
+    pixmap.fill(Qt::transparent);
+
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setPen(QPen(QColor(0x3d, 0x7e, 0xff), 1.5));
+    painter.setBrush(QColor(24, 26, 30, 225));
+    painter.drawRoundedRect(QRectF(0.75, 0.75, size.width() - 1.5, size.height() - 1.5), 8.0, 8.0);
+
+    painter.setFont(font);
+    painter.setPen(QColor(0xe6, 0xe8, 0xec));
+    painter.drawText(pixmap.rect(), Qt::AlignCenter, text);
+    return pixmap;
+}
 
 } // namespace
 
@@ -543,6 +572,52 @@ void PaneWidget::setFocusState(bool maximized, bool fullscreen)
     updateCursorVisibility();
 }
 
+void PaneWidget::setDragEnabled(bool enabled)
+{
+    if (m_dragEnabled == enabled) {
+        return;
+    }
+    m_dragEnabled = enabled;
+    if (!enabled) {
+        clearDragState();
+    }
+}
+
+bool PaneWidget::isInteractiveControl(QWidget* widget) const
+{
+    if (!widget) {
+        return false;
+    }
+    if (widget == m_controls || m_controls->isAncestorOf(widget)) {
+        return true;
+    }
+    return widget == m_retryButton || m_retryButton->isAncestorOf(widget);
+}
+
+void PaneWidget::clearDragState()
+{
+    m_dragPending = false;
+}
+
+void PaneWidget::startDrag()
+{
+    m_dragPending = false;
+    const QByteArray payload = session_drag::encodeSessionId(m_sessionId);
+    if (payload.isEmpty()) {
+        return;
+    }
+
+    auto* drag = new QDrag(this);
+    auto* mime = new QMimeData();
+    mime->setData(session_drag::kMimeType, payload);
+    drag->setMimeData(mime);
+
+    const QPixmap pixmap = makePaneDragPixmap(m_channel.displayName);
+    drag->setPixmap(pixmap);
+    drag->setHotSpot(pixmap.rect().center());
+    drag->exec(Qt::MoveAction, Qt::MoveAction);
+}
+
 void PaneWidget::updateMuteAppearance(bool muted)
 {
     m_muteButton->setIcon(standardControlIcon(
@@ -697,10 +772,37 @@ void PaneWidget::setStateMessage(const QString& message, bool showRetry)
 bool PaneWidget::eventFilter(QObject* watched, QEvent* event)
 {
     if (event->type() == QEvent::MouseButtonPress) {
+        auto* mouse = static_cast<QMouseEvent*>(event);
         auto* widget = qobject_cast<QWidget*>(watched);
-        const bool onControls = widget && (widget == m_controls || m_controls->isAncestorOf(widget));
-        if (!onControls) {
+        const bool onControls = isInteractiveControl(widget);
+        // The retry button lives outside the control bar, but still activates
+        // the pane like any other press outside the bar.
+        const bool controlsBar = widget && (widget == m_controls || m_controls->isAncestorOf(widget));
+        if (!controlsBar) {
             emit activated(m_sessionId);
+        }
+
+        if (mouse->button() == Qt::LeftButton && m_dragEnabled && !onControls) {
+            if (!m_dragPending) {
+                m_dragPending = true;
+                m_dragPressPosition = mouse->globalPosition().toPoint();
+            }
+        } else {
+            clearDragState();
+        }
+    } else if (event->type() == QEvent::MouseMove && m_dragPending) {
+        auto* mouse = static_cast<QMouseEvent*>(event);
+        if (!m_dragEnabled || !mouse->buttons().testFlag(Qt::LeftButton)) {
+            clearDragState();
+        } else if ((mouse->globalPosition().toPoint() - m_dragPressPosition).manhattanLength()
+                   >= QApplication::startDragDistance()) {
+            startDrag();
+            return true;
+        }
+    } else if (event->type() == QEvent::MouseButtonRelease && m_dragPending) {
+        auto* mouse = static_cast<QMouseEvent*>(event);
+        if (mouse->button() == Qt::LeftButton) {
+            clearDragState();
         }
     }
     return QFrame::eventFilter(watched, event);

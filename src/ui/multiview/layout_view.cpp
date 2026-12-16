@@ -1,6 +1,7 @@
 #include "ui/multiview/layout_view.h"
 
 #include "core/channel/channel_drag.h"
+#include "core/player/session_drag.h"
 #include "ui/multiview/pane_widget.h"
 
 #include <QDragEnterEvent>
@@ -17,17 +18,33 @@
 
 namespace {
 
-// Non-interactive overlay showing the half of the target pane the new pane
-// will occupy. It is raised above panes only during a channel drag.
+// Non-interactive overlay showing where a drop will land. Insert mode marks
+// the half of the target pane the new pane will occupy. Swap mode covers the
+// whole target pane and draws a swap glyph. It is raised above panes only
+// during a drag.
 class DropIndicator final : public QWidget
 {
 public:
+    enum class Mode {
+        Insert,
+        Swap,
+    };
+
     explicit DropIndicator(QWidget* parent)
         : QWidget(parent)
     {
         setAttribute(Qt::WA_TransparentForMouseEvents, true);
         setAttribute(Qt::WA_NoSystemBackground, true);
         setAutoFillBackground(false);
+    }
+
+    void setMode(Mode mode)
+    {
+        if (m_mode == mode) {
+            return;
+        }
+        m_mode = mode;
+        update();
     }
 
 protected:
@@ -40,10 +57,47 @@ protected:
         if (area.isEmpty()) {
             return;
         }
-        painter.setPen(QPen(QColor(61, 126, 255), 2.0));
-        painter.setBrush(QColor(61, 126, 255, 72));
-        painter.drawRoundedRect(area, 5.0, 5.0);
+        if (m_mode == Mode::Insert) {
+            painter.setPen(QPen(QColor(61, 126, 255), 2.0));
+            painter.setBrush(QColor(61, 126, 255, 72));
+            painter.drawRoundedRect(area, 5.0, 5.0);
+            return;
+        }
+
+        painter.setPen(QPen(QColor(126, 170, 255), 2.5));
+        painter.setBrush(QColor(61, 126, 255, 48));
+        painter.drawRoundedRect(area, 6.0, 6.0);
+
+        // A dark badge with two opposite arrows marks a swap.
+        const qreal radius = qBound(10.0, qMin(area.width(), area.height()) * 0.14, 26.0);
+        const QPointF center = area.center();
+        painter.setPen(QPen(QColor(126, 170, 255), 2.0));
+        painter.setBrush(QColor(18, 20, 25, 220));
+        painter.drawEllipse(center, radius, radius);
+
+        QPen arrowPen(QColor(0xe6, 0xe8, 0xec), 2.0);
+        arrowPen.setCapStyle(Qt::RoundCap);
+        arrowPen.setJoinStyle(Qt::RoundJoin);
+        painter.setPen(arrowPen);
+        const qreal arm = radius * 0.55;
+        const qreal offset = radius * 0.22;
+        const qreal head = qMax(2.5, radius * 0.24);
+
+        const QPointF topLeft(center.x() - arm, center.y() - offset);
+        const QPointF topRight(center.x() + arm, center.y() - offset);
+        painter.drawLine(topLeft, topRight);
+        painter.drawLine(topRight, QPointF(topRight.x() - head, topRight.y() - head));
+        painter.drawLine(topRight, QPointF(topRight.x() - head, topRight.y() + head));
+
+        const QPointF bottomLeft(center.x() - arm, center.y() + offset);
+        const QPointF bottomRight(center.x() + arm, center.y() + offset);
+        painter.drawLine(bottomRight, bottomLeft);
+        painter.drawLine(bottomLeft, QPointF(bottomLeft.x() + head, bottomLeft.y() - head));
+        painter.drawLine(bottomLeft, QPointF(bottomLeft.x() + head, bottomLeft.y() + head));
     }
+
+private:
+    Mode m_mode = Mode::Insert;
 };
 
 QRectF dropPreviewRect(const QRectF& pane, LayoutTree::Side side)
@@ -59,6 +113,23 @@ QRectF dropPreviewRect(const QRectF& pane, LayoutTree::Side side)
         return QRectF(pane.left(), pane.center().y(), pane.width(), pane.height() / 2.0);
     }
     return pane;
+}
+
+std::optional<LayoutTree::Side> sideForZone(LayoutTree::DropZone zone)
+{
+    switch (zone) {
+    case LayoutTree::DropZone::Left:
+        return LayoutTree::Side::Left;
+    case LayoutTree::DropZone::Right:
+        return LayoutTree::Side::Right;
+    case LayoutTree::DropZone::Top:
+        return LayoutTree::Side::Top;
+    case LayoutTree::DropZone::Bottom:
+        return LayoutTree::Side::Bottom;
+    case LayoutTree::DropZone::Center:
+        break;
+    }
+    return std::nullopt;
 }
 
 } // namespace
@@ -367,9 +438,24 @@ bool LayoutView::decodeDropChannel(const QMimeData* mimeData, qint64* channelId)
     return true;
 }
 
-bool LayoutView::updateDropPreview(qint64 channelId, const QPointF& position)
+bool LayoutView::decodeDropSession(const QMimeData* mimeData, QString* sessionId) const
 {
-    Q_UNUSED(channelId);
+    if (!mimeData || !mimeData->hasFormat(session_drag::kMimeType)) {
+        return false;
+    }
+
+    QString decoded;
+    if (!session_drag::decodeSessionId(mimeData->data(session_drag::kMimeType), &decoded)) {
+        return false;
+    }
+    if (sessionId) {
+        *sessionId = decoded;
+    }
+    return true;
+}
+
+bool LayoutView::updateChannelDropPreview(qint64 channelId, const QPointF& position)
+{
     if (m_tree.isEmpty()) {
         clearDropPreview();
         return false;
@@ -415,8 +501,11 @@ bool LayoutView::updateDropPreview(qint64 channelId, const QPointF& position)
         return false;
     }
 
+    m_dropKind = DropKind::Channel;
+    m_dropSourceSession.clear();
     m_dropTargetSession = target;
     m_dropSide = side;
+    m_dropZone.reset();
 
     // An already-open channel still accepts the drop (to focus its pane) but
     // must not suggest that a new split will be created.
@@ -431,6 +520,73 @@ bool LayoutView::updateDropPreview(qint64 channelId, const QPointF& position)
         return false;
     }
 
+    static_cast<DropIndicator*>(m_dropIndicator)->setMode(DropIndicator::Mode::Insert);
+    m_dropIndicator->setGeometry(preview.toAlignedRect());
+    m_dropIndicator->show();
+    m_dropIndicator->raise();
+    return true;
+}
+
+bool LayoutView::updatePaneDropPreview(const QString& sourceSessionId, const QPointF& position)
+{
+    if (!m_focusedSession.isEmpty() || m_tree.isEmpty()
+        || !m_tree.contains(sourceSessionId) || !m_panes.contains(sourceSessionId)) {
+        clearDropPreview();
+        return false;
+    }
+
+    QString target;
+    QRectF targetRect;
+    const QStringList sessions = m_tree.sessions();
+    for (const QString& sessionId : sessions) {
+        if (sessionId == sourceSessionId || !m_panes.contains(sessionId)) {
+            continue;
+        }
+        const QRectF paneRect = m_tree.rectFor(sessionId, QRectF(rect()));
+        if (paneRect.contains(position)) {
+            target = sessionId;
+            targetRect = paneRect;
+            break;
+        }
+    }
+    if (target.isEmpty()) {
+        clearDropPreview();
+        return false;
+    }
+
+    const std::optional<LayoutTree::DropZone> zone =
+        LayoutTree::moveZoneForPoint(targetRect, position);
+    if (!zone) {
+        clearDropPreview();
+        return false;
+    }
+
+    QRectF preview;
+    DropIndicator::Mode mode = DropIndicator::Mode::Insert;
+    if (*zone == LayoutTree::DropZone::Center) {
+        preview = targetRect;
+        mode = DropIndicator::Mode::Swap;
+    } else {
+        const std::optional<LayoutTree::Side> side = sideForZone(*zone);
+        if (!side) {
+            clearDropPreview();
+            return false;
+        }
+        preview = dropPreviewRect(targetRect, *side);
+    }
+    preview = preview.adjusted(2.0, 2.0, -2.0, -2.0);
+    if (preview.isEmpty()) {
+        clearDropPreview();
+        return false;
+    }
+
+    m_dropKind = DropKind::Pane;
+    m_dropSourceSession = sourceSessionId;
+    m_dropTargetSession = target;
+    m_dropSide.reset();
+    m_dropZone = zone;
+
+    static_cast<DropIndicator*>(m_dropIndicator)->setMode(mode);
     m_dropIndicator->setGeometry(preview.toAlignedRect());
     m_dropIndicator->show();
     m_dropIndicator->raise();
@@ -442,35 +598,74 @@ void LayoutView::clearDropPreview()
     if (m_dropIndicator) {
         m_dropIndicator->hide();
     }
+    m_dropKind = DropKind::None;
+    m_dropSourceSession.clear();
     m_dropTargetSession.clear();
     m_dropSide.reset();
+    m_dropZone.reset();
 }
 
 void LayoutView::dragEnterEvent(QDragEnterEvent* event)
 {
     qint64 channelId = 0;
-    if (!decodeDropChannel(event->mimeData(), &channelId) || m_tree.isEmpty()) {
-        clearDropPreview();
-        event->ignore();
+    if (decodeDropChannel(event->mimeData(), &channelId)) {
+        if (m_tree.isEmpty()) {
+            clearDropPreview();
+            event->ignore();
+            return;
+        }
+        // Accepting the enter keeps LayoutView as the drop target so moves
+        // keep arriving even if the pointer starts in a splitter gap.
+        updateChannelDropPreview(channelId, event->position());
+        event->acceptProposedAction();
         return;
     }
 
-    // Accepting the enter keeps LayoutView as the drop target so moves keep
-    // arriving even if the pointer starts in a splitter gap.
-    updateDropPreview(channelId, event->position());
-    event->acceptProposedAction();
+    QString sourceSessionId;
+    if (decodeDropSession(event->mimeData(), &sourceSessionId)) {
+        if (!m_focusedSession.isEmpty() || !m_tree.contains(sourceSessionId)
+            || !m_panes.contains(sourceSessionId)) {
+            clearDropPreview();
+            event->ignore();
+            return;
+        }
+        // Keep receiving moves while over the source itself or a gap; only a
+        // valid other pane accepts the move and the drop.
+        updatePaneDropPreview(sourceSessionId, event->position());
+        event->acceptProposedAction();
+        return;
+    }
+
+    clearDropPreview();
+    event->ignore();
 }
 
 void LayoutView::dragMoveEvent(QDragMoveEvent* event)
 {
     qint64 channelId = 0;
-    if (!decodeDropChannel(event->mimeData(), &channelId)
-        || !updateDropPreview(channelId, event->position())) {
-        clearDropPreview();
-        event->ignore();
+    if (decodeDropChannel(event->mimeData(), &channelId)) {
+        if (!updateChannelDropPreview(channelId, event->position())) {
+            clearDropPreview();
+            event->ignore();
+            return;
+        }
+        event->acceptProposedAction();
         return;
     }
-    event->acceptProposedAction();
+
+    QString sourceSessionId;
+    if (decodeDropSession(event->mimeData(), &sourceSessionId)) {
+        if (!updatePaneDropPreview(sourceSessionId, event->position())) {
+            clearDropPreview();
+            event->ignore();
+            return;
+        }
+        event->acceptProposedAction();
+        return;
+    }
+
+    clearDropPreview();
+    event->ignore();
 }
 
 void LayoutView::dragLeaveEvent(QDragLeaveEvent* event)
@@ -482,21 +677,61 @@ void LayoutView::dragLeaveEvent(QDragLeaveEvent* event)
 void LayoutView::dropEvent(QDropEvent* event)
 {
     qint64 channelId = 0;
-    if (!decodeDropChannel(event->mimeData(), &channelId)
-        || !updateDropPreview(channelId, event->position()) || m_dropTargetSession.isEmpty()
-        || !m_dropSide) {
+    if (decodeDropChannel(event->mimeData(), &channelId)) {
+        if (!updateChannelDropPreview(channelId, event->position())
+            || m_dropKind != DropKind::Channel || m_dropTargetSession.isEmpty()
+            || !m_dropSide) {
+            clearDropPreview();
+            event->ignore();
+            return;
+        }
+
+        const QString targetSessionId = m_dropTargetSession;
+        const LayoutTree::Side side = *m_dropSide;
         clearDropPreview();
-        event->ignore();
+
+        event->setDropAction(Qt::CopyAction);
+        event->accept();
+        emit channelDropRequested(channelId, targetSessionId, side);
         return;
     }
 
-    const QString targetSessionId = m_dropTargetSession;
-    const LayoutTree::Side side = *m_dropSide;
-    clearDropPreview();
+    QString sourceSessionId;
+    if (decodeDropSession(event->mimeData(), &sourceSessionId)) {
+        if (!updatePaneDropPreview(sourceSessionId, event->position())
+            || m_dropKind != DropKind::Pane || m_dropSourceSession != sourceSessionId
+            || m_dropTargetSession.isEmpty() || !m_dropZone) {
+            clearDropPreview();
+            event->ignore();
+            return;
+        }
 
-    event->setDropAction(Qt::CopyAction);
-    event->accept();
-    emit channelDropRequested(channelId, targetSessionId, side);
+        const QString targetSessionId = m_dropTargetSession;
+        const LayoutTree::DropZone zone = *m_dropZone;
+        clearDropPreview();
+
+        bool changed = false;
+        if (zone == LayoutTree::DropZone::Center) {
+            changed = m_tree.swap(sourceSessionId, targetSessionId);
+        } else {
+            const std::optional<LayoutTree::Side> side = sideForZone(zone);
+            changed = side && m_tree.moveToSide(sourceSessionId, targetSessionId, *side);
+        }
+        if (!changed) {
+            event->ignore();
+            return;
+        }
+
+        setActiveSession(sourceSessionId);
+        relayout();
+        update();
+        event->setDropAction(Qt::MoveAction);
+        event->accept();
+        return;
+    }
+
+    clearDropPreview();
+    event->ignore();
 }
 
 void LayoutView::relayout()

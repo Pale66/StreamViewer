@@ -4,6 +4,7 @@
 
 #include <QElapsedTimer>
 #include <QFrame>
+#include <QPoint>
 
 class PlayerManager;
 class MpvRenderWidget;
@@ -31,6 +32,10 @@ public:
     void setActive(bool active);
     // Updates the focus buttons after the workspace focus mode changes.
     void setFocusState(bool maximized, bool fullscreen);
+    // Existing panes can be dragged onto another pane unless a focus mode is
+    // active. Disabling this also cancels an unfinished press.
+    void setDragEnabled(bool enabled);
+    bool isDragEnabled() const { return m_dragEnabled; }
     void refresh();
 
 signals:
@@ -56,6 +61,9 @@ private:
     void updateMuteAppearance(bool muted);
     void updateUptime();
     void setStateMessage(const QString& message, bool showRetry);
+    bool isInteractiveControl(QWidget* widget) const;
+    void startDrag();
+    void clearDragState();
 
     PlayerManager& m_manager;
     QString m_sessionId;
@@ -97,5 +105,8 @@ private:
     bool m_updating = false;
     bool m_fullscreen = false;
     bool m_cursorHidden = false;
+    bool m_dragEnabled = true;
+    bool m_dragPending = false;
+    QPoint m_dragPressPosition;
     QStringList m_lastQualityIds;
 };
