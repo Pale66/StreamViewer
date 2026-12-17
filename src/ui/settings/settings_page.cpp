@@ -152,10 +152,10 @@ SettingsPage::SettingsPage(SettingsStore& settingsStore, const Config& initialCo
 
     // [preview]
     QFormLayout* previewForm = addSection(sections, QStringLiteral("[preview]"));
-    m_previewInterval = new QSpinBox();
-    m_previewInterval->setRange(500, 3600000);
-    addField(previewForm, QStringLiteral("interval_ms"), m_previewInterval,
-             QStringLiteral("Preview refresh interval in milliseconds."));
+    m_previewEveryN = new QSpinBox();
+    m_previewEveryN->setRange(1, 3600);
+    addField(previewForm, QStringLiteral("every_n_status_checks"), m_previewEveryN,
+             QStringLiteral("Retrieve a preview on every Nth successful online status check."));
     m_previewConcurrency = new QSpinBox();
     m_previewConcurrency->setRange(1, 8);
     addField(previewForm, QStringLiteral("concurrency"), m_previewConcurrency,
@@ -410,7 +410,7 @@ void SettingsPage::populate(const Config& config)
 {
     m_columns->setValue(config.ui.columns);
     m_sidebarWidth->setValue(config.ui.sidebarWidth);
-    m_previewInterval->setValue(config.preview.intervalMs);
+    m_previewEveryN->setValue(config.preview.everyNStatusChecks);
     m_previewConcurrency->setValue(config.preview.concurrency);
     m_previewResolveTtl->setValue(config.preview.resolveTtlMinutes);
     m_statusInterval->setValue(config.status.intervalSeconds);
@@ -449,7 +449,7 @@ Config SettingsPage::collect() const
     Config config;
     config.ui.columns = m_columns->value();
     config.ui.sidebarWidth = m_sidebarWidth->value();
-    config.preview.intervalMs = m_previewInterval->value();
+    config.preview.everyNStatusChecks = m_previewEveryN->value();
     config.preview.concurrency = m_previewConcurrency->value();
     config.preview.resolveTtlMinutes = m_previewResolveTtl->value();
     config.status.intervalSeconds = m_statusInterval->value();

@@ -19,7 +19,7 @@ public:
         int sidebarWidth = kSidebarDefaultWidth;
     };
     struct Preview {
-        int intervalMs = 5000;
+        int everyNStatusChecks = 5;
         int concurrency = 3;
         int resolveTtlMinutes = 3;
     };

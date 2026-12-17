@@ -8,9 +8,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
-#include <QTimer>
 
-#include <algorithm>
 #include <utility>
 
 namespace {
@@ -28,6 +26,22 @@ QString firstLine(const QByteArray& data)
 
 } // namespace
 
+bool previewDueAfterStatusCheck(int onlineCheckNumber, int everyNStatusChecks, bool hasPreview)
+{
+    if (onlineCheckNumber <= 0) {
+        return false;
+    }
+    if (!hasPreview) {
+        return true;
+    }
+    return onlineCheckNumber % qMax(1, everyNStatusChecks) == 0;
+}
+
+QString previewResolutionUrl(const Channel& channel)
+{
+    return channel.probeUrl.isEmpty() ? channel.canonicalUrl : channel.probeUrl;
+}
+
 PreviewService::PreviewService(ProcessRunner& runner, const PlatformRegistry& registry,
                                QNetworkAccessManager& network, QString ytdlpPath, QString ffmpegPath,
                                QString cookiesFile, QObject* parent)
@@ -39,10 +53,6 @@ PreviewService::PreviewService(ProcessRunner& runner, const PlatformRegistry& re
     , m_ffmpegPath(std::move(ffmpegPath))
     , m_cookiesFile(std::move(cookiesFile))
 {
-    m_timer = new QTimer(this);
-    m_timer->setInterval(500);
-    connect(m_timer, &QTimer::timeout, this, &PreviewService::tick);
-
     connect(&m_runner, &ProcessRunner::finished, this,
             [this](const QString& jobId, const ProcessResult& result) {
                 Entry* entry = entryForJob(jobId);
@@ -53,21 +63,13 @@ PreviewService::PreviewService(ProcessRunner& runner, const PlatformRegistry& re
 
                 if (entry->stage == Stage::Resolving) {
                     if (!result.succeeded()) {
-                        entry->stage = Stage::Idle;
-                        entry->nextDue = QDateTime::currentDateTimeUtc().addMSecs(m_intervalMs);
-                        if (entry->lastGood.isNull()) {
-                            emit previewUnavailable(entry->channel.id);
-                        }
+                        failEntry(*entry);
                         return;
                     }
 
                     const QString url = firstLine(result.standardOutput);
                     if (url.isEmpty()) {
-                        entry->stage = Stage::Idle;
-                        entry->nextDue = QDateTime::currentDateTimeUtc().addMSecs(m_intervalMs);
-                        if (entry->lastGood.isNull()) {
-                            emit previewUnavailable(entry->channel.id);
-                        }
+                        failEntry(*entry);
                         return;
                     }
 
@@ -80,21 +82,13 @@ PreviewService::PreviewService(ProcessRunner& runner, const PlatformRegistry& re
 
                 if (entry->stage == Stage::CapturingFfmpeg) {
                     if (!result.succeeded() || result.standardOutput.isEmpty()) {
-                        entry->stage = Stage::Idle;
-                        entry->nextDue = QDateTime::currentDateTimeUtc().addMSecs(m_intervalMs);
-                        if (entry->lastGood.isNull()) {
-                            emit previewUnavailable(entry->channel.id);
-                        }
+                        failEntry(*entry);
                         return;
                     }
 
                     QImage image;
                     if (!image.loadFromData(result.standardOutput)) {
-                        entry->stage = Stage::Idle;
-                        entry->nextDue = QDateTime::currentDateTimeUtc().addMSecs(m_intervalMs);
-                        if (entry->lastGood.isNull()) {
-                            emit previewUnavailable(entry->channel.id);
-                        }
+                        failEntry(*entry);
                         return;
                     }
 
@@ -106,9 +100,6 @@ PreviewService::PreviewService(ProcessRunner& runner, const PlatformRegistry& re
 PreviewService::~PreviewService()
 {
     m_active = false;
-    if (m_timer) {
-        m_timer->stop();
-    }
     for (Entry& entry : m_entries) {
         cancelEntry(entry);
     }
@@ -118,7 +109,7 @@ PreviewService::~PreviewService()
 void PreviewService::setChannels(const QList<Channel>& channels)
 {
     QHash<qint64, Entry> updated;
-    const QDateTime now = QDateTime::currentDateTimeUtc();
+    QList<qint64> discarded;
 
     for (const Channel& channel : channels) {
         const auto existing = m_entries.find(channel.id);
@@ -130,10 +121,15 @@ void PreviewService::setChannels(const QList<Channel>& channels)
                 // A stopped live preview does not carry over into the other
                 // state.
                 cancelEntry(entry);
-                entry.nextDue = now;
-                if (channel.online) {
-                    entry.streamUrl.clear();
-                    entry.streamResolvedAt = QDateTime();
+                entry.pending = false;
+                entry.retryOnNextStatusCheck = false;
+                entry.onlineChecks = 0;
+                entry.thumbnailRetryAt = QDateTime();
+                entry.streamUrl.clear();
+                entry.streamResolvedAt = QDateTime();
+                if (!entry.lastGood.isNull()) {
+                    entry.lastGood = QImage();
+                    discarded.append(channel.id);
                 }
             }
             updated.insert(channel.id, entry);
@@ -141,7 +137,6 @@ void PreviewService::setChannels(const QList<Channel>& channels)
         } else {
             Entry entry;
             entry.channel = channel;
-            entry.nextDue = now;
             updated.insert(channel.id, entry);
         }
     }
@@ -151,8 +146,11 @@ void PreviewService::setChannels(const QList<Channel>& channels)
     }
 
     m_entries = updated;
+    for (qint64 channelId : discarded) {
+        emit previewUnavailable(channelId);
+    }
     if (m_active) {
-        tick();
+        pump();
     }
 }
 
@@ -164,35 +162,64 @@ void PreviewService::setActive(bool active)
     m_active = active;
 
     if (!active) {
-        m_timer->stop();
         for (Entry& entry : m_entries) {
+            const bool hadWork = entry.stage != Stage::Idle;
             cancelEntry(entry);
+            if (hadWork && entry.channel.online) {
+                entry.pending = true;
+            }
         }
         return;
     }
 
-    m_startedAt = QDateTime::currentDateTimeUtc();
-    const QDateTime now = m_startedAt;
-    const int onlineCount = static_cast<int>(std::count_if(m_entries.cbegin(), m_entries.cend(), [](const Entry& entry) {
-        return entry.channel.online;
-    }));
-
-    int position = 0;
-    const int divisor = qMax(1, onlineCount);
-    for (Entry& entry : m_entries) {
-        if (entry.channel.online) {
-            entry.nextDue = now.addMSecs(static_cast<qint64>(position) * m_intervalMs / divisor);
-            ++position;
-        }
-    }
-
-    m_timer->start();
-    tick();
+    pump();
 }
 
-void PreviewService::setIntervalMs(int intervalMs)
+void PreviewService::recordStatusCheck(qint64 channelId, bool online)
 {
-    m_intervalMs = qBound(500, intervalMs, 3600000);
+    const auto found = m_entries.find(channelId);
+    if (found == m_entries.end()) {
+        return;
+    }
+
+    Entry& entry = found.value();
+    if (!online) {
+        entry.onlineChecks = 0;
+        entry.pending = false;
+        entry.retryOnNextStatusCheck = false;
+        cancelEntry(entry);
+        if (!entry.lastGood.isNull()) {
+            entry.lastGood = QImage();
+            entry.thumbnailRetryAt = QDateTime();
+            entry.streamUrl.clear();
+            entry.streamResolvedAt = QDateTime();
+            emit previewUnavailable(channelId);
+        }
+        return;
+    }
+
+    if (!entry.channel.online) {
+        return;
+    }
+
+    ++entry.onlineChecks;
+    if (entry.stage != Stage::Idle) {
+        // A capture is already running for this channel; its result is newer
+        // than another capture started by this status check would be.
+        return;
+    }
+    if (!entry.retryOnNextStatusCheck
+        && !previewDueAfterStatusCheck(entry.onlineChecks, m_everyNStatusChecks, !entry.lastGood.isNull())) {
+        return;
+    }
+
+    entry.pending = true;
+    pump();
+}
+
+void PreviewService::setEveryNStatusChecks(int checks)
+{
+    m_everyNStatusChecks = qBound(1, checks, 3600);
 }
 
 void PreviewService::setConcurrency(int concurrency)
@@ -205,13 +232,12 @@ void PreviewService::setResolveTtlMinutes(int minutes)
     m_resolveTtlMinutes = qBound(1, minutes, 60);
 }
 
-void PreviewService::tick()
+void PreviewService::pump()
 {
     if (!m_active) {
         return;
     }
 
-    const QDateTime now = QDateTime::currentDateTimeUtc();
     int running = runningCount();
     int actions = 0;
 
@@ -222,16 +248,15 @@ void PreviewService::tick()
         if (entry.stage != Stage::Idle) {
             continue;
         }
-        if (!entry.channel.online) {
-            continue;
-        }
-        if (entry.nextDue > now) {
+        if (!entry.channel.online || !entry.pending) {
             continue;
         }
         if (running >= m_concurrency) {
             break;
         }
 
+        entry.pending = false;
+        entry.retryOnNextStatusCheck = false;
         startForEntry(entry);
         ++running;
         ++actions;
@@ -285,7 +310,7 @@ void PreviewService::startResolve(Entry& entry)
     if (!m_cookiesFile.isEmpty() && QFileInfo::exists(m_cookiesFile)) {
         arguments << QStringLiteral("--cookies") << m_cookiesFile;
     }
-    arguments << entry.channel.canonicalUrl;
+    arguments << previewResolutionUrl(entry.channel);
 
     entry.jobId = m_runner.run(m_ytdlpPath, arguments, 45000);
 }
@@ -315,8 +340,8 @@ void PreviewService::startThumbnail(Entry& entry)
             QImage image;
             const QByteArray data = reply->readAll();
             if (data.size() <= 8 * 1024 * 1024 && image.loadFromData(data)) {
-                finishEntry(*found, image);
                 reply->deleteLater();
+                finishEntry(*found, image);
                 return;
             }
         }
@@ -324,11 +349,8 @@ void PreviewService::startThumbnail(Entry& entry)
         // Fall back to a resolved stream frame and retry the thumbnail after
         // the resolve cache expires.
         found->thumbnailRetryAt = QDateTime::currentDateTimeUtc().addSecs(m_resolveTtlMinutes * 60);
-        found->nextDue = QDateTime::currentDateTimeUtc().addMSecs(m_intervalMs);
-        if (found->lastGood.isNull()) {
-            emit previewUnavailable(found->channel.id);
-        }
         reply->deleteLater();
+        failEntry(*found);
     });
 }
 
@@ -368,8 +390,19 @@ void PreviewService::finishEntry(Entry& entry, const QImage& image)
 {
     entry.stage = Stage::Idle;
     entry.lastGood = image;
-    entry.nextDue = QDateTime::currentDateTimeUtc().addMSecs(m_intervalMs);
+    entry.retryOnNextStatusCheck = false;
     emit previewReady(entry.channel.id, image);
+    pump();
+}
+
+void PreviewService::failEntry(Entry& entry)
+{
+    entry.stage = Stage::Idle;
+    entry.retryOnNextStatusCheck = true;
+    if (entry.lastGood.isNull()) {
+        emit previewUnavailable(entry.channel.id);
+    }
+    pump();
 }
 
 PreviewService::Entry* PreviewService::entryForJob(const QString& jobId)

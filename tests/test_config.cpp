@@ -110,7 +110,7 @@ void ConfigTest::seedsDefaultsInEmptyDatabase()
 
     QCOMPARE(config.ui.columns, 2);
     QCOMPARE(config.ui.sidebarWidth, 340);
-    QCOMPARE(config.preview.intervalMs, 5000);
+    QCOMPARE(config.preview.everyNStatusChecks, 5);
     QCOMPARE(config.preview.concurrency, 3);
     QCOMPARE(config.preview.resolveTtlMinutes, 3);
     QCOMPARE(config.status.intervalSeconds, 60);
@@ -150,7 +150,7 @@ void ConfigTest::readsAndWritesStoredValues()
     Config expected;
     expected.ui.columns = 3;
     expected.ui.sidebarWidth = 240;
-    expected.preview.intervalMs = 7500;
+    expected.preview.everyNStatusChecks = 7;
     expected.preview.concurrency = 2;
     expected.preview.resolveTtlMinutes = 5;
     expected.status.intervalSeconds = 90;
@@ -171,7 +171,7 @@ void ConfigTest::readsAndWritesStoredValues()
     QVERIFY2(error.isEmpty(), qPrintable(error));
     QCOMPARE(loaded.ui.columns, 3);
     QCOMPARE(loaded.ui.sidebarWidth, 240);
-    QCOMPARE(loaded.preview.intervalMs, 7500);
+    QCOMPARE(loaded.preview.everyNStatusChecks, 7);
     QCOMPARE(loaded.preview.concurrency, 2);
     QCOMPARE(loaded.preview.resolveTtlMinutes, 5);
     QCOMPARE(loaded.status.intervalSeconds, 90);
@@ -193,7 +193,7 @@ void ConfigTest::clampsAndNormalizesValues()
     QHash<QString, QString> values;
     values.insert(QStringLiteral("ui/columns"), QStringLiteral("99"));
     values.insert(QStringLiteral("ui/sidebar_width"), QStringLiteral("1"));
-    values.insert(QStringLiteral("preview/interval_ms"), QStringLiteral("1"));
+    values.insert(QStringLiteral("preview/every_n_status_checks"), QStringLiteral("0"));
     values.insert(QStringLiteral("preview/concurrency"), QStringLiteral("0"));
     values.insert(QStringLiteral("preview/resolve_ttl_minutes"), QStringLiteral("1000"));
     values.insert(QStringLiteral("status/interval_seconds"), QStringLiteral("1"));
@@ -210,7 +210,7 @@ void ConfigTest::clampsAndNormalizesValues()
     const Config config = Config::fromValues(values);
     QCOMPARE(config.ui.columns, 10);
     QCOMPARE(config.ui.sidebarWidth, 36);
-    QCOMPARE(config.preview.intervalMs, 500);
+    QCOMPARE(config.preview.everyNStatusChecks, 1);
     QCOMPARE(config.preview.concurrency, 1);
     QCOMPARE(config.preview.resolveTtlMinutes, 60);
     QCOMPARE(config.status.intervalSeconds, 10);
@@ -240,7 +240,7 @@ void ConfigTest::clampsAndNormalizesValues()
     Config outOfRange;
     outOfRange.ui.columns = 99;
     outOfRange.ui.sidebarWidth = 1;
-    outOfRange.preview.intervalMs = 1;
+    outOfRange.preview.everyNStatusChecks = 99999;
     outOfRange.logging.level = QStringLiteral("DEBUG");
     QVERIFY2(store.save(outOfRange, &error), qPrintable(error));
 
@@ -248,7 +248,7 @@ void ConfigTest::clampsAndNormalizesValues()
     QVERIFY2(error.isEmpty(), qPrintable(error));
     QCOMPARE(loaded.ui.columns, 10);
     QCOMPARE(loaded.ui.sidebarWidth, 36);
-    QCOMPARE(loaded.preview.intervalMs, 500);
+    QCOMPARE(loaded.preview.everyNStatusChecks, 3600);
     QCOMPARE(loaded.logging.level, QStringLiteral("debug"));
 }
 
@@ -262,7 +262,7 @@ void ConfigTest::migratesLegacyIniOnce()
         QSettings settings(legacyPath, QSettings::IniFormat);
         settings.setValue(QStringLiteral("ui/columns"), 4);
         settings.setValue(QStringLiteral("ui/sidebar_width"), 420);
-        settings.setValue(QStringLiteral("preview/interval_ms"), 6500);
+        settings.setValue(QStringLiteral("preview/every_n_status_checks"), 8);
         settings.setValue(QStringLiteral("media/ffmpeg_path"), QStringLiteral("C:/legacy/ffmpeg.exe"));
         settings.setValue(QStringLiteral("playback/default_quality"), QStringLiteral("720p"));
         settings.setValue(QStringLiteral("logging/level"), QStringLiteral("WARN"));
@@ -279,7 +279,7 @@ void ConfigTest::migratesLegacyIniOnce()
     QVERIFY2(store.loadOrMigrate(legacyPath, migrated, &error), qPrintable(error));
     QCOMPARE(migrated.ui.columns, 4);
     QCOMPARE(migrated.ui.sidebarWidth, 420);
-    QCOMPARE(migrated.preview.intervalMs, 6500);
+    QCOMPARE(migrated.preview.everyNStatusChecks, 8);
     QCOMPARE(migrated.media.ffmpegPath, QStringLiteral("C:/legacy/ffmpeg.exe"));
     QCOMPARE(migrated.playback.defaultQuality, QStringLiteral("720p"));
     QCOMPARE(migrated.logging.level, QStringLiteral("warn"));

@@ -33,7 +33,7 @@ documented in [README.md](README.md); keep them there instead of duplicating the
 - Each tile shows a preview image, channel name, platform, and online/offline state. A narrow sidebar, below a width threshold, switches tiles to compact avatar-only tiles instead of previews, with a green ring around the avatar for online channels; a wider sidebar and the full page use the preview tiles. Online previews also show the elapsed live time of the current broadcast, and compact tiles show it as a small pill; the value is derived from the broadcast start time reported by the platform, refreshed with the online status probe, and never persisted.
 - Every preview is a strict 16:9 box in both the sidebar and the full page.
 - Online tiles show the live preview. Offline tiles show the saved profile avatar when it is available, otherwise a generated placeholder; the placeholder is also used when no avatar is available for a platform. Compact sidebar tiles always show the avatar (or placeholder) regardless of online state. Avatars are fetched and cached for every saved channel independently of its online state and of which browser view is visible.
-- Refresh previews approximately every 5 seconds for online channels while either browser view is visible. Use the two-stage pipeline below.
+- Retrieve previews after successful online status checks rather than on a timer: the first online check for a channel without a preview requests one, and otherwise every Nth successful online check (five by default). Offline status discards the previous preview. Use the two-stage pipeline below.
 - Never create a full playback session for previews and never touch multi-view players for them. Failed previews keep the last good image and then a stable placeholder.
 - Clicking a tile opens the channel in the multi-view; opening an already-open channel focuses its existing pane.
 - Sidebar tiles, in both preview and compact modes, can be dragged onto an existing player pane to add the channel there. Full-page tiles are not draggable. The drop side is the pane side closest to the pointer after normalising distance by the pane's width and height, with a deterministic tie order. Left and right drop sides create a horizontal split with the new pane on that side; top and bottom create a vertical split with the new pane on that side. The split is 50/50. A translucent highlight marks the half where the new pane will go, and the drop is cancelled outside a pane. Dropping an already-open channel focuses its existing pane; an empty workspace and splitter gaps accept no drop. While a pane is maximized, the visible pane is the drop target and a successful drop exits maximize.
@@ -104,12 +104,12 @@ documented in [README.md](README.md); keep them there instead of duplicating the
 Two independent, separately cached stages:
 
 1. **Resolve**: prefer the platform's public thumbnail URL. Otherwise resolve a stream URL with `yt-dlp` and cache it with a TTL of 2–5 minutes. Refresh only when the cache expires; failed resolution must not spin.
-2. **Capture**: fetch the thumbnail, or run FFmpeg for a single frame at roughly 320×180 with a short timeout (~10 s). Run about every 5 seconds per online channel while the browser is active.
+2. **Capture**: fetch the thumbnail, or run FFmpeg for a single frame at roughly 320×180 with a short timeout (~10 s). Capture after successful online status checks: immediately while no preview exists, then on every Nth check. A failed attempt does not reset the check count; retry on the next successful online check.
 
 Limits and isolation:
 
 - At most 3 capture jobs concurrently, at most one in flight per channel.
-- Cancel pending jobs when the browser view is hidden, a channel is removed, and on application exit.
+- Start captures only while the channel browser or sidebar is visible; keep a due refresh pending while both are hidden and start it when a view becomes visible. Cancel in-flight jobs when both views are hidden, a channel is removed, and on application exit.
 - Never allocate a libmpv instance for a preview. Thumbnail loading uses the network stack only: no player, no audio, no seek.
 
 ## Avatar pipeline

@@ -58,7 +58,7 @@ bool Application::initialize(QString* error)
     // them; the network refresh starts in the background afterwards.
     m_avatarService.load();
 
-    m_previewService.setIntervalMs(m_config.preview.intervalMs);
+    m_previewService.setEveryNStatusChecks(m_config.preview.everyNStatusChecks);
     m_previewService.setConcurrency(m_config.preview.concurrency);
     m_previewService.setResolveTtlMinutes(m_config.preview.resolveTtlMinutes);
 

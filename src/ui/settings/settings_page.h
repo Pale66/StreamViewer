@@ -51,7 +51,7 @@ private:
 
     QSpinBox* m_columns = nullptr;
     QSpinBox* m_sidebarWidth = nullptr;
-    QSpinBox* m_previewInterval = nullptr;
+    QSpinBox* m_previewEveryN = nullptr;
     QSpinBox* m_previewConcurrency = nullptr;
     QSpinBox* m_previewResolveTtl = nullptr;
     QSpinBox* m_statusInterval = nullptr;

@@ -23,6 +23,7 @@ set(STREAMVIEWER_TESTS
     test_dvr
     test_live_time
     test_log_reader
+    test_preview
     test_status
 )
 

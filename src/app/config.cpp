@@ -85,7 +85,8 @@ Config Config::fromValues(const QHash<QString, QString>& values)
     config.ui.columns = clampedInt(values, QStringLiteral("ui/columns"), 2, 1, 10);
     config.ui.sidebarWidth = clampedInt(values, QStringLiteral("ui/sidebar_width"),
                                         kSidebarDefaultWidth, kSidebarMinWidth, kSidebarMaxWidth);
-    config.preview.intervalMs = clampedInt(values, QStringLiteral("preview/interval_ms"), 5000, 500, 3600000);
+    config.preview.everyNStatusChecks = clampedInt(values, QStringLiteral("preview/every_n_status_checks"),
+                                                   5, 1, 3600);
     config.preview.concurrency = clampedInt(values, QStringLiteral("preview/concurrency"), 3, 1, 8);
     config.preview.resolveTtlMinutes = clampedInt(values, QStringLiteral("preview/resolve_ttl_minutes"), 3, 1, 60);
     config.status.intervalSeconds = clampedInt(values, QStringLiteral("status/interval_seconds"), 60, 10, 3600);
@@ -115,8 +116,8 @@ QHash<QString, QString> Config::toValues(const Config& config)
     values.insert(QStringLiteral("ui/columns"), QString::number(qBound(1, config.ui.columns, 10)));
     values.insert(QStringLiteral("ui/sidebar_width"),
                   QString::number(qBound(kSidebarMinWidth, config.ui.sidebarWidth, kSidebarMaxWidth)));
-    values.insert(QStringLiteral("preview/interval_ms"),
-                  QString::number(qBound(500, config.preview.intervalMs, 3600000)));
+    values.insert(QStringLiteral("preview/every_n_status_checks"),
+                  QString::number(qBound(1, config.preview.everyNStatusChecks, 3600)));
     values.insert(QStringLiteral("preview/concurrency"),
                   QString::number(qBound(1, config.preview.concurrency, 8)));
     values.insert(QStringLiteral("preview/resolve_ttl_minutes"),

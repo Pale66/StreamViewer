@@ -186,6 +186,7 @@ void MainWindow::wireServices()
             [this](qint64 channelId, bool online, const QDateTime& startedAt,
                    const QDateTime& checkedAt) {
                 m_catalog.applyStatus(channelId, online, startedAt, checkedAt);
+                m_previewService.recordStatusCheck(channelId, online);
             });
     connect(&m_statusService, &StatusService::probeFailed, this, [](qint64, const QString&) {});
 

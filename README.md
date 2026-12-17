@@ -63,10 +63,10 @@ If recording fails before a buffer exists in `buffer` mode, the pane falls back 
 
 ### Previews and online status
 
-- Previews use a two-stage pipeline: resolve a preview source, then capture the image.
+- Previews use a two-stage pipeline: resolve a preview source, then capture the image. Resolution uses the channel's status probe URL when it has one (for example a YouTube `/live` page) and otherwise its canonical URL.
 - The platform's public thumbnail URL is the primary source. When no thumbnail exists, a single frame is captured with the bundled `ffmpeg`.
-- Online channels refresh approximately every five seconds while the channel browser or its sidebar is visible. Failed captures fall back to the last good image, then to a stable placeholder. Offline channels periodically resolve the platform profile image and keep it cached in memory.
-- At most three capture jobs run at once by default, with at most one in flight per channel. Pending jobs are cancelled when the browser and sidebar are hidden, a channel is removed, or the application exits.
+- Previews are tied to online status checks rather than a preview timer. A channel with no preview requests one on its first successful online check; otherwise a preview is requested on every Nth successful online check, five by default. Offline status discards the old preview, and a failed preview attempt does not reset the check cadence; it is retried on the next successful online check. Failed refreshes keep the last good image, then fall back to a stable placeholder.
+- At most three capture jobs run at once by default, with at most one in flight per channel. Captures run only while the channel browser or sidebar is visible; a refresh that becomes due while hidden stays pending and starts when a view becomes visible. In-flight jobs are cancelled when both views are hidden, and work is discarded when a channel is removed or the application exits.
 - Previews never create a libmpv player and never affect streams playing in the Player page.
 - Online status is checked roughly every 60 seconds by default, staggered across channels, with exponential backoff after repeated probe failures. Twitch uses its public GraphQL endpoint, YouTube requests the channel's `/live` page, and Kick uses its public channel API; when a lookup fails or cannot be interpreted, the probe falls back to `yt-dlp`. The lookup also reports when the current broadcast started, so the tile uptime is refreshed with the online state and needs no separate request.
 
@@ -246,7 +246,7 @@ Application settings are stored in the SQLite `settings` table in `%LOCALAPPDATA
 | --- | --- | --- | --- |
 | `ui` | `columns` | `2` | Channel browser column count. |
 | `ui` | `sidebar_width` | `340` | Remembered sidebar width in pixels; updated when the application closes. |
-| `preview` | `interval_ms` | `5000` | Preview refresh interval. |
+| `preview` | `every_n_status_checks` | `5` | Retrieve a preview on every Nth successful online status check. |
 | `preview` | `concurrency` | `3` | Maximum concurrent capture jobs. |
 | `preview` | `resolve_ttl_minutes` | `3` | Cache lifetime for a resolved preview source. |
 | `status` | `interval_seconds` | `60` | Online-status probe interval per channel. |
