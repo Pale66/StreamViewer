@@ -90,7 +90,7 @@ documented in [README.md](README.md); keep them there instead of duplicating the
 
 - Initial platforms: Twitch, Kick, and YouTube.
 - Use `yt-dlp` to inspect channels and extract playable formats/URLs where supported; use libmpv for playback and per-player controls.
-- Determine online status by periodic `yt-dlp` probing; never launch a player just to check status.
+- Determine online status with periodic HTTP status lookups, falling back to `yt-dlp` probing when the platform has no lookup source or the lookup fails or cannot be interpreted; never launch a player just to check status. Each platform adapter returns an `IStatusSource` describing its lookup requests and how to parse the online state and broadcast start time from the response; the shared `StatusService` performs the requests and owns fallback. Platform lookups are unofficial and may change; a parse must distinguish a definite offline result from an indeterminate response that requires the `yt-dlp` fallback.
 - Probe each channel roughly every 60 seconds, staggered, with exponential backoff on repeated failures. Never probe a channel that already has a probe in flight.
 - Treat online status, stream extractability, and playback availability as separate states.
 - Derive qualities from the formats actually returned for the stream: group by resolution and frame rate where it differs meaningfully, keep the best bitrate per group, label plainly (for example `1080p60`, `720p`, `480p`), and always offer a "best available" default. Never promise a quality the extractor did not return.
@@ -174,7 +174,7 @@ Model these concepts separately: `Channel` (local ID, platform, canonical URL, p
 
 - Do not test UI/UX yourself with simulated mouse or keyboard input, including scripted cursor movement, clicks, or synthetic input events. Ask the user to verify interactive UI behavior manually.
 - Framework: Qt Test. Tests are separate CMake targets and are not shipped in the package.
-- Cover URL recognition and channel identity parsing per platform, avatar lookup sources and persistence, sorting (online first, then case-insensitive name, then platform/ID), duplicate detection, quality mapping, layout-tree operations (split, remove, collapse, ratios, rectangle computation), staleness policy, settings persistence and legacy configuration migration, and database migrations.
+- Cover URL recognition and channel identity parsing per platform, status lookup source parsing and the `yt-dlp` fallback, avatar lookup sources and persistence, sorting (online first, then case-insensitive name, then platform/ID), duplicate detection, quality mapping, layout-tree operations (split, remove, collapse, ratios, rectangle computation), staleness policy, settings persistence and legacy configuration migration, and database migrations.
 - Cover DVR segment ranges, retention and pinning, playlist generation, recorder arguments, and all three playback modes against a fake recorder and fake backend, including seeking, pausing, source switches, recorder failure, and cleanup.
 - Test `PlayerManager` against an `IPlayerBackend` fake. The real libmpv backend is exercised through integration, not unit tests.
 - No CI in v1; tests run locally from the build directory and must pass before a checkpoint commit.

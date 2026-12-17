@@ -68,7 +68,7 @@ If recording fails before a buffer exists in `buffer` mode, the pane falls back 
 - Online channels refresh approximately every five seconds while the channel browser or its sidebar is visible. Failed captures fall back to the last good image, then to a stable placeholder. Offline channels periodically resolve the platform profile image and keep it cached in memory.
 - At most three capture jobs run at once by default, with at most one in flight per channel. Pending jobs are cancelled when the browser and sidebar are hidden, a channel is removed, or the application exits.
 - Previews never create a libmpv player and never affect streams playing in the Player page.
-- Online status is probed with `yt-dlp` roughly every 60 seconds by default, staggered across channels, with exponential backoff after repeated probe failures. The same probe reports when the current broadcast started, so the tile uptime is refreshed with the online state and needs no separate request.
+- Online status is checked roughly every 60 seconds by default, staggered across channels, with exponential backoff after repeated probe failures. Twitch uses its public GraphQL endpoint, YouTube requests the channel's `/live` page, and Kick uses its public channel API; when a lookup fails or cannot be interpreted, the probe falls back to `yt-dlp`. The lookup also reports when the current broadcast started, so the tile uptime is refreshed with the online state and needs no separate request.
 
 ### View independence
 
@@ -271,7 +271,7 @@ The channel list, cached profile avatars, and settings are stored in `%LOCALAPPD
 - The pinned libmpv build imports `vulkan-1.dll` at load time and renders through OpenGL. A machine without a Vulkan loader, or without an OpenGL-capable display driver, cannot start playback; the portable package does not ship a software OpenGL fallback.
 - YouTube channels are extracted through their `/live` URL, so a channel that is not currently broadcasting reports as offline instead of opening an older upload.
 - Kick does not expose an unauthenticated live thumbnail URL, so online Kick previews use the FFmpeg single-frame fallback. Avatars are resolved from the public Kick channel API, falling back to the channel page's Open Graph image; WebP profile images require the bundled Qt image formats plugin.
-- Online status and stream extraction depend on `yt-dlp` and on platform behavior that changes without notice; failures are handled as recoverable states.
+- Online status and stream extraction depend on platform endpoints that are not stable public contracts and change without notice; status lookups fall back to `yt-dlp`, and failures are handled as recoverable states.
 - Some streams are unavailable due to geo restrictions, age gates, or subscriber-only access. Optional cookies can be supplied through the `network/cookies_file` setting; there is no authentication UI and no OAuth.
 - DVR records by copying the resolved media formats, so a platform or protected stream that cannot be read by FFmpeg may still play directly while DVR falls back or reports that it is unavailable. `separate` mode uses about twice the network bandwidth and opens two connections per playing pane.
 - Windows 10 support is tied to the Qt 6.12 line.
