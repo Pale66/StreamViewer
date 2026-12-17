@@ -22,6 +22,7 @@ set(STREAMVIEWER_TESTS
     test_player_manager
     test_dvr
     test_live_time
+    test_log_reader
 )
 
 foreach(test_name IN LISTS STREAMVIEWER_TESTS)
