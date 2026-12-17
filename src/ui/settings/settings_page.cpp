@@ -1,21 +1,37 @@
 #include "ui/settings/settings_page.h"
 
 #include "app/build_info.h"
+#include "app/logging.h"
 #include "database/settings_store.h"
 
+#include <QCheckBox>
 #include <QComboBox>
+#include <QDesktopServices>
+#include <QFontDatabase>
 #include <QFormLayout>
 #include <QFrame>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QHideEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
+#include <QShowEvent>
+#include <QSignalBlocker>
 #include <QSpinBox>
+#include <QTabWidget>
+#include <QTimer>
+#include <QUrl>
 #include <QVBoxLayout>
 
 namespace {
+
+constexpr int kLogTailLines = 5000;
+constexpr qint64 kLogTailBytes = 512 * 1024;
+constexpr int kLogRefreshMs = 1000;
 
 void addField(QFormLayout* form, const QString& key, QWidget* editor, const QString& tooltip)
 {
@@ -40,6 +56,17 @@ QFormLayout* addSection(QVBoxLayout* layout, const QString& title)
     return form;
 }
 
+QString formatFileSize(qint64 bytes)
+{
+    if (bytes < 1024) {
+        return QStringLiteral("%1 B").arg(bytes);
+    }
+    if (bytes < 1024 * 1024) {
+        return QStringLiteral("%1 KB").arg(QString::number(bytes / 1024.0, 'f', 1));
+    }
+    return QStringLiteral("%1 MB").arg(QString::number(bytes / (1024.0 * 1024.0), 'f', 1));
+}
+
 } // namespace
 
 SettingsPage::SettingsPage(SettingsStore& settingsStore, const Config& initialConfig, QWidget* parent)
@@ -55,6 +82,18 @@ SettingsPage::SettingsPage(SettingsStore& settingsStore, const Config& initialCo
         "QLineEdit, QSpinBox, QComboBox { background: #22252b; color: #e6e8ec; border: 1px solid #333842;"
         " border-radius: 4px; padding: 4px 6px; }"
         "QLineEdit:focus, QSpinBox:focus, QComboBox:focus { border-color: #3d7eff; }"
+        "QCheckBox { color: #c6cad2; }"
+        "QTabWidget::pane { border: 1px solid #333842; border-radius: 6px; top: -1px; }"
+        "QTabBar::tab { background: #22252b; color: #8f96a3; border: 1px solid #333842;"
+        " border-top-left-radius: 6px; border-top-right-radius: 6px; padding: 6px 16px; margin-right: 4px; }"
+        "QTabBar::tab:selected { background: #2e3440; color: #e6e8ec; }"
+        "QTabBar::tab:hover { color: #e6e8ec; }"
+        "QPlainTextEdit#logView { background: #1b1d22; color: #d7dae0; border: 1px solid #333842;"
+        " border-radius: 4px; padding: 6px; }"
+        "QPushButton#logToolbarButton { background: #2e3440; color: #e6e8ec; border: 1px solid #4b5160;"
+        " border-radius: 4px; padding: 5px 12px; }"
+        "QPushButton#logToolbarButton:hover { border-color: #3d7eff; }"
+        "QPushButton#logToolbarButton:pressed { background: #3d7eff; border-color: #3d7eff; }"
         "QPushButton#saveSettingsButton { background: #2e3440; color: #e6e8ec; border: 1px solid #4b5160;"
         " border-radius: 4px; padding: 6px 18px; }"
         "QPushButton#saveSettingsButton:hover { border-color: #3d7eff; }"
@@ -74,7 +113,20 @@ SettingsPage::SettingsPage(SettingsStore& settingsStore, const Config& initialCo
     hint->setStyleSheet(QStringLiteral("color: #8f96a3;"));
     root->addWidget(hint);
 
-    auto* scroll = new QScrollArea(this);
+    m_tabs = new QTabWidget(this);
+    m_tabs->setObjectName(QStringLiteral("settingsTabs"));
+    m_tabs->setAccessibleName(QStringLiteral("Settings sections"));
+    root->addWidget(m_tabs, 1);
+
+    // ---------------------------------------------------------------------
+    // General tab: the mirrored settings sections.
+    // ---------------------------------------------------------------------
+    auto* generalTab = new QWidget(m_tabs);
+    auto* generalLayout = new QVBoxLayout(generalTab);
+    generalLayout->setContentsMargins(10, 10, 10, 10);
+    generalLayout->setSpacing(0);
+
+    auto* scroll = new QScrollArea(generalTab);
     scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -183,19 +235,93 @@ SettingsPage::SettingsPage(SettingsStore& settingsStore, const Config& initialCo
     m_avatarRefreshHours->setRange(1, 720);
     addField(avatarsForm, QStringLiteral("refresh_hours"), m_avatarRefreshHours,
              QStringLiteral("Age after which a stored channel avatar is refreshed, in hours."));
-
-    // [logging]
-    QFormLayout* loggingForm = addSection(sections, QStringLiteral("[logging]"));
-    m_loggingLevel = new QComboBox();
-    m_loggingLevel->addItems({QStringLiteral("error"), QStringLiteral("warn"), QStringLiteral("info"),
-                              QStringLiteral("debug")});
-    addField(loggingForm, QStringLiteral("level"), m_loggingLevel,
-             QStringLiteral("error, warn, info, or debug."));
     sections->addStretch(1);
 
     scroll->setWidget(content);
-    root->addWidget(scroll, 1);
+    generalLayout->addWidget(scroll);
+    m_tabs->addTab(generalTab, QStringLiteral("General"));
 
+    // ---------------------------------------------------------------------
+    // Logs tab: logging level plus a read-only view of the rotating logs.
+    // ---------------------------------------------------------------------
+    m_logsTab = new QWidget(m_tabs);
+    auto* logsLayout = new QVBoxLayout(m_logsTab);
+    logsLayout->setContentsMargins(12, 12, 12, 12);
+    logsLayout->setSpacing(8);
+
+    auto* logToolbar = new QHBoxLayout();
+    logToolbar->setSpacing(8);
+
+    auto* levelLabel = new QLabel(QStringLiteral("Level"), m_logsTab);
+    levelLabel->setStyleSheet(QStringLiteral("color: #c6cad2;"));
+    m_loggingLevel = new QComboBox(m_logsTab);
+    m_loggingLevel->addItems({QStringLiteral("error"), QStringLiteral("warn"), QStringLiteral("info"),
+                              QStringLiteral("debug")});
+    m_loggingLevel->setAccessibleName(QStringLiteral("Logging level"));
+    m_loggingLevel->setToolTip(QStringLiteral("error, warn, info, or debug. Takes effect after restart."));
+    levelLabel->setBuddy(m_loggingLevel);
+    logToolbar->addWidget(levelLabel);
+    logToolbar->addWidget(m_loggingLevel);
+    logToolbar->addSpacing(12);
+
+    auto* fileLabel = new QLabel(QStringLiteral("File"), m_logsTab);
+    fileLabel->setStyleSheet(QStringLiteral("color: #c6cad2;"));
+    m_logFile = new QComboBox(m_logsTab);
+    m_logFile->setAccessibleName(QStringLiteral("Log file"));
+    m_logFile->setToolTip(QStringLiteral("Current log or a rotated older log."));
+    m_logFile->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    fileLabel->setBuddy(m_logFile);
+    logToolbar->addWidget(fileLabel);
+    logToolbar->addWidget(m_logFile, 1);
+
+    m_followLog = new QCheckBox(QStringLiteral("Follow"), m_logsTab);
+    m_followLog->setChecked(true);
+    m_followLog->setToolTip(
+        QStringLiteral("Refresh about once per second while this tab is visible. The view stays at the "
+                       "bottom only when it is already there."));
+    m_followLog->setAccessibleName(QStringLiteral("Follow log"));
+    logToolbar->addWidget(m_followLog);
+
+    auto* refreshLogButton = new QPushButton(QStringLiteral("Refresh"), m_logsTab);
+    refreshLogButton->setObjectName(QStringLiteral("logToolbarButton"));
+    refreshLogButton->setCursor(Qt::PointingHandCursor);
+    refreshLogButton->setAccessibleName(QStringLiteral("Refresh log"));
+    logToolbar->addWidget(refreshLogButton);
+
+    auto* openFolderButton = new QPushButton(QStringLiteral("Open folder"), m_logsTab);
+    openFolderButton->setObjectName(QStringLiteral("logToolbarButton"));
+    openFolderButton->setCursor(Qt::PointingHandCursor);
+    openFolderButton->setAccessibleName(QStringLiteral("Open log folder"));
+    logToolbar->addWidget(openFolderButton);
+
+    logsLayout->addLayout(logToolbar);
+
+    m_logPath = new QLabel(m_logsTab);
+    m_logPath->setWordWrap(true);
+    m_logPath->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_logPath->setStyleSheet(QStringLiteral("color: #8f96a3; font-size: 11px;"));
+    logsLayout->addWidget(m_logPath);
+
+    m_logView = new QPlainTextEdit(m_logsTab);
+    m_logView->setObjectName(QStringLiteral("logView"));
+    m_logView->setReadOnly(true);
+    m_logView->setLineWrapMode(QPlainTextEdit::NoWrap);
+    m_logView->setAccessibleName(QStringLiteral("Log contents"));
+    m_logView->setPlaceholderText(QStringLiteral("No log file yet."));
+    QFont logFont = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    logFont.setStyleHint(QFont::Monospace);
+    m_logView->setFont(logFont);
+    logsLayout->addWidget(m_logView, 1);
+
+    m_tabs->addTab(m_logsTab, QStringLiteral("Logs"));
+
+    m_logTimer = new QTimer(this);
+    m_logTimer->setInterval(kLogRefreshMs);
+    connect(m_logTimer, &QTimer::timeout, this, &SettingsPage::refreshLog);
+
+    // ---------------------------------------------------------------------
+    // Footer: shared save button and build information.
+    // ---------------------------------------------------------------------
     auto* footer = new QHBoxLayout();
     m_notice = new QLabel(this);
     m_notice->setWordWrap(true);
@@ -219,8 +345,38 @@ SettingsPage::SettingsPage(SettingsStore& settingsStore, const Config& initialCo
     root->addWidget(buildInfo);
 
     connect(saveButton, &QPushButton::clicked, this, &SettingsPage::save);
+    connect(m_tabs, &QTabWidget::currentChanged, this, [this](int) {
+        if (m_tabs->currentWidget() == m_logsTab) {
+            rebuildLogFileList();
+            refreshLog();
+            updateLogTimer();
+        } else {
+            m_logTimer->stop();
+        }
+    });
+    connect(m_logFile, &QComboBox::currentIndexChanged, this, [this](int) {
+        m_logLastSize = -1;
+        m_logLastModified = QDateTime();
+        refreshLog();
+        if (m_followLog->isChecked()) {
+            scrollLogToBottom();
+        }
+    });
+    connect(m_followLog, &QCheckBox::toggled, this, [this](bool checked) {
+        updateLogTimer();
+        if (checked) {
+            refreshLog();
+            scrollLogToBottom();
+        }
+    });
+    connect(refreshLogButton, &QPushButton::clicked, this, &SettingsPage::refreshLog);
+    connect(openFolderButton, &QPushButton::clicked, this, []() {
+        QDesktopServices::openUrl(QUrl::fromLocalFile(Logger::logDirectory()));
+    });
 
     populate(initialConfig);
+    rebuildLogFileList();
+    refreshLog();
 }
 
 void SettingsPage::reload()
@@ -232,6 +388,22 @@ void SettingsPage::reload()
         return;
     }
     populate(config);
+    rebuildLogFileList();
+    refreshLog();
+}
+
+void SettingsPage::showEvent(QShowEvent* event)
+{
+    QWidget::showEvent(event);
+    rebuildLogFileList();
+    refreshLog();
+    updateLogTimer();
+}
+
+void SettingsPage::hideEvent(QHideEvent* event)
+{
+    m_logTimer->stop();
+    QWidget::hideEvent(event);
 }
 
 void SettingsPage::populate(const Config& config)
@@ -310,4 +482,120 @@ void SettingsPage::showNotice(const QString& message, bool error)
     m_notice->setText(message);
     m_notice->setStyleSheet(error ? QStringLiteral("color: #ff6b6b;") : QStringLiteral("color: #37d67a;"));
     m_notice->setVisible(!message.isEmpty());
+}
+
+void SettingsPage::rebuildLogFileList()
+{
+    if (!m_logFile) {
+        return;
+    }
+
+    const QStringList files = LogReader::files();
+    bool unchanged = files.size() == m_logFile->count();
+    if (unchanged) {
+        for (int index = 0; index < files.size(); ++index) {
+            if (m_logFile->itemData(index).toString() != files.at(index)) {
+                unchanged = false;
+                break;
+            }
+        }
+    }
+    if (unchanged) {
+        return;
+    }
+
+    const QString selected = m_logFile->currentData().toString();
+    const QSignalBlocker blocker(m_logFile);
+    m_logFile->clear();
+    for (const QString& path : files) {
+        m_logFile->addItem(LogReader::displayName(path), path);
+    }
+    const int index = m_logFile->findData(selected);
+    m_logFile->setCurrentIndex(index >= 0 ? index : 0);
+}
+
+void SettingsPage::refreshLog()
+{
+    if (!m_logView || !m_logFile) {
+        return;
+    }
+
+    // Rotation adds and removes entries; keep the picker in sync without
+    // resetting the current selection.
+    rebuildLogFileList();
+
+    const QString path = m_logFile->currentData().toString();
+    const LogReader::Tail tail = LogReader::readTail(path, kLogTailLines, kLogTailBytes);
+    updateLogPathLabel(tail);
+
+    if (!tail.exists) {
+        m_logPathValue = path;
+        m_logLastSize = -1;
+        m_logLastModified = QDateTime();
+        m_logView->clear();
+        return;
+    }
+
+    if (path == m_logPathValue && tail.fileSize == m_logLastSize
+        && tail.modifiedAt == m_logLastModified) {
+        return;
+    }
+
+    const bool pathChanged = path != m_logPathValue;
+    const bool wasAtBottom = atLogBottom();
+    const int scrollValue = m_logView->verticalScrollBar()->value();
+
+    m_logPathValue = path;
+    m_logLastSize = tail.fileSize;
+    m_logLastModified = tail.modifiedAt;
+
+    m_logView->setPlainText(tail.text);
+    if (pathChanged || (m_followLog->isChecked() && wasAtBottom)) {
+        scrollLogToBottom();
+    } else {
+        m_logView->verticalScrollBar()->setValue(scrollValue);
+    }
+}
+
+void SettingsPage::updateLogTimer()
+{
+    const bool active = isVisible() && m_tabs->currentWidget() == m_logsTab
+                        && m_followLog->isChecked();
+    if (active) {
+        if (!m_logTimer->isActive()) {
+            m_logTimer->start();
+        }
+    } else {
+        m_logTimer->stop();
+    }
+}
+
+void SettingsPage::updateLogPathLabel(const LogReader::Tail& tail)
+{
+    const QString path = m_logFile->currentData().toString();
+    QString text = path.isEmpty() ? QStringLiteral("No log file") : path;
+
+    if (!tail.exists) {
+        text += QStringLiteral(" · no log file yet");
+    } else {
+        text += QStringLiteral(" · %1 · modified %2")
+                    .arg(formatFileSize(tail.fileSize),
+                         tail.modifiedAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")));
+        if (tail.truncated) {
+            text += QStringLiteral(" · showing the last %1 lines").arg(kLogTailLines);
+        }
+    }
+    m_logPath->setText(text);
+}
+
+void SettingsPage::scrollLogToBottom()
+{
+    QScrollBar* bar = m_logView->verticalScrollBar();
+    bar->setValue(bar->maximum());
+}
+
+bool SettingsPage::atLogBottom() const
+{
+    const QScrollBar* bar = m_logView->verticalScrollBar();
+    return bar->value() >= bar->maximum() - 4;
 }

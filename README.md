@@ -78,8 +78,9 @@ If recording fails before a buffer exists in `buffer` mode, the pane falls back 
 
 ### Settings
 
-- The **Settings** button in the top bar of the full-page channel browser opens a simple settings page.
-- The page mirrors the settings sections and keys with UI controls grouped under `[ui]`, `[preview]`, `[status]`, `[media]`, `[playback]`, `[network]`, `[avatars]`, and `[logging]`.
+- The **Settings** button in the top bar of the full-page channel browser opens a simple settings page with two tabs.
+- The **General** tab mirrors the settings sections and keys with UI controls grouped under `[ui]`, `[preview]`, `[status]`, `[media]`, `[playback]`, `[network]`, and `[avatars]`.
+- The **Logs** tab holds the `[logging] level` control and a read-only view of `streamviewer.log` plus the rotated `.1`–`.3` files. A file picker selects the log, **Follow** refreshes it about once per second while the tab is visible, **Refresh** reloads once, and **Open folder** shows the log directory. The viewer keeps the last 5000 lines and stays at the bottom only when it is already there, so scrolling back to read does not jump.
 - Saving writes the settings to the SQLite `settings` table. Changes take effect on the next launch.
 - The bottom of the page shows the Git commit the build came from (with a `-dirty` suffix when tracked files had uncommitted changes) and the local build timestamp.
 - On upgrade from an earlier version, an existing `config.ini` is imported once into an empty settings table. The database is authoritative afterwards, and `config.ini` is no longer written.
@@ -96,7 +97,7 @@ Use **Maximize** to focus on one stream inside the application window, or **Full
 
 Use **Pause** to hold a pane temporarily and resume it instantly, or **Stop** to end its playback while keeping the pane; **Play** after a stop reloads the stream at the live edge. Use **Restart** to stop the stream and resolve it again from scratch. Use **Disconnect** when you want to remove it from the workspace. Closing the last pane leaves a valid empty Player page.
 
-Open the full-page channel browser and click **Settings** to edit the application settings. Save the page and restart Stream Viewer to apply the changes.
+Open the full-page channel browser and click **Settings** to edit the application settings on the **General** tab. The **Logs** tab shows the application log read-only, with a picker for the current and previous log files, a **Follow** toggle, **Refresh**, and **Open folder**. Save the page and restart Stream Viewer to apply changes, including the logging level.
 
 ## Runtime requirements
 
@@ -239,7 +240,7 @@ CI only covers building, unit tests, and packaging. Live playback and the behavi
 
 ## Configuration
 
-Application settings are stored in the SQLite `settings` table in `%LOCALAPPDATA%\StreamViewer\channels.db` as `section/key` rows. The **Settings** page in the full-page channel browser mirrors the sections and keys below; saving writes the database, and changes take effect after restarting the application. Missing keys fall back to the defaults, and unknown keys are preserved. On upgrade from an earlier version, an existing `config.ini` next to the executable (or in `%LOCALAPPDATA%\StreamViewer`) is imported once into an empty settings table; it is not written afterwards.
+Application settings are stored in the SQLite `settings` table in `%LOCALAPPDATA%\StreamViewer\channels.db` as `section/key` rows. The **General** tab of the **Settings** page in the full-page channel browser mirrors the sections and keys below, except that `logging/level` is on the **Logs** tab; saving writes the database from either tab, and changes take effect after restarting the application. Missing keys fall back to the defaults, and unknown keys are preserved. On upgrade from an earlier version, an existing `config.ini` next to the executable (or in `%LOCALAPPDATA%\StreamViewer`) is imported once into an empty settings table; it is not written afterwards.
 
 | Section | Key | Default | Meaning |
 | --- | --- | --- | --- |
@@ -261,7 +262,7 @@ Application settings are stored in the SQLite `settings` table in `%LOCALAPPDATA
 | `avatars` | `refresh_hours` | `24` | Age after which a stored channel avatar is refreshed. |
 | `logging` | `level` | `info` | `error`, `warn`, `info`, or `debug`. |
 
-Logs are written to `%LOCALAPPDATA%\StreamViewer\logs` with rotation. Failed `yt-dlp` and FFmpeg invocations are logged with their command line, exit code, and a bounded amount of stderr.
+Logs are written to `%LOCALAPPDATA%\StreamViewer\logs` with rotation. Failed `yt-dlp` and FFmpeg invocations are logged with their command line, exit code, and a bounded amount of stderr. The **Logs** tab in Settings reads the current and rotated logs read-only without interrupting the logger.
 
 The channel list, cached profile avatars, and settings are stored in `%LOCALAPPDATA%\StreamViewer\channels.db`. The database schema is versioned and migrated on startup. Stored avatars are rendered immediately at startup and refreshed in the background after their cache lifetime expires; a failed refresh keeps the last good image.
 

@@ -150,7 +150,8 @@ Model these concepts separately: `Channel` (local ID, platform, canonical URL, p
 
 - Application settings live in the SQLite `settings` table as `section/key` rows mirroring the former `config.ini` layout. Missing keys fall back to defaults; unknown keys are preserved.
 - A legacy `config.ini` next to the executable (or in `%LOCALAPPDATA%\StreamViewer`) is imported once into an empty settings table on upgrade. The database is authoritative afterwards; the file is no longer written.
-- The full-page channel browser opens a simple settings page from its top bar. It mirrors the settings sections and keys with UI controls; saving writes the database and changes take effect on the next launch.
+- The full-page channel browser opens a simple settings page from its top bar with **General** and **Logs** tabs. The General tab mirrors the settings sections and keys with UI controls; saving writes the database from either tab and changes take effect on the next launch.
+- The Logs tab holds the `logging/level` control and a read-only viewer for the current and rotated log files, with a file picker, a Follow toggle that polls about once per second only while the tab is visible, Refresh, and Open folder. The viewer keeps a bounded tail (last 5000 lines), reads the log without disturbing the logger, and auto-scrolls only when the view is already at the bottom. No log content is edited or deleted from the UI.
 - No external settings file is used at runtime.
 - The key/default table lives in README. When adding or changing a key, update `config.cpp`, the settings page, and README together.
 - DVR settings live under `[dvr]`: mode (`off`, `buffer`, or `separate`), directory (empty means the temporary default), window minutes and disk limit in MB (both zero mean unlimited).
