@@ -10,4 +10,5 @@ public:
     bool matches(const QUrl& url) const override;
     std::optional<ChannelUrl> parse(const QString& input) const override;
     const IAvatarSource* avatarSource() const override;
+    const IStatusSource* statusSource() const override;
 };

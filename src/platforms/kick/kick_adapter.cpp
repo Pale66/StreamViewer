@@ -1,13 +1,78 @@
 #include "platforms/kick/kick_adapter.h"
 
 #include "core/platform/avatar_source.h"
+#include "core/platform/status_source.h"
 #include "core/platform/url_utils.h"
 
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSet>
+#include <QTimeZone>
 
 namespace {
+
+// The public channel endpoint used for avatars also carries the current
+// livestream object. Kick does not document it as an external integration API,
+// so an error or unexpected document falls back to yt-dlp probing.
+class KickStatusSource final : public IStatusSource
+{
+public:
+    QList<StatusLookupRequest> lookupRequests(const QString&, const QString& platformChannelId) const override
+    {
+        if (platformChannelId.isEmpty()) {
+            return {};
+        }
+        StatusLookupRequest request;
+        request.url = QUrl(QStringLiteral("https://kick.com/api/v2/channels/") + platformChannelId);
+        return {request};
+    }
+
+    std::optional<StatusProbeResult> parseStatus(int lookupIndex, const QByteArray& response) const override
+    {
+        if (lookupIndex != 0) {
+            return std::nullopt;
+        }
+
+        const QJsonDocument document = QJsonDocument::fromJson(response);
+        if (!document.isObject()) {
+            return std::nullopt;
+        }
+        const QJsonObject root = document.object();
+        if (!root.contains(QStringLiteral("livestream"))) {
+            return std::nullopt;
+        }
+
+        const QJsonValue livestream = root.value(QStringLiteral("livestream"));
+        if (livestream.isNull()) {
+            return StatusProbeResult{false, QDateTime()};
+        }
+        if (!livestream.isObject()) {
+            return std::nullopt;
+        }
+
+        const QJsonObject live = livestream.toObject();
+        const QJsonValue isLive = live.value(QStringLiteral("is_live"));
+        if (isLive.isBool() && !isLive.toBool()) {
+            return StatusProbeResult{false, QDateTime()};
+        }
+
+        StatusProbeResult result;
+        result.online = true;
+        const QString createdAt = live.value(QStringLiteral("created_at")).toString();
+        if (!createdAt.isEmpty()) {
+            QDateTime startedAt = QDateTime::fromString(createdAt, Qt::ISODate);
+            if (startedAt.isValid()) {
+                // A timestamp without an explicit offset is UTC on Kick.
+                result.startedAt = startedAt.timeSpec() == Qt::LocalTime
+                    ? QDateTime(startedAt.date(), startedAt.time(), QTimeZone::UTC)
+                    : startedAt.toUTC();
+            }
+        }
+        return result;
+    }
+};
+
+const KickStatusSource kKickStatusSource;
 
 class KickAvatarSource final : public IAvatarSource
 {
@@ -118,4 +183,9 @@ std::optional<ChannelUrl> KickAdapter::parse(const QString& input) const
 const IAvatarSource* KickAdapter::avatarSource() const
 {
     return &kKickAvatarSource;
+}
+
+const IStatusSource* KickAdapter::statusSource() const
+{
+    return &kKickStatusSource;
 }

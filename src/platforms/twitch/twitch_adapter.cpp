@@ -1,11 +1,91 @@
 #include "platforms/twitch/twitch_adapter.h"
 
 #include "core/platform/avatar_source.h"
+#include "core/platform/status_source.h"
 #include "core/platform/url_utils.h"
 
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSet>
 
 namespace {
+
+// Public Client-ID of the Twitch web player. It is not an official API
+// contract: lookups that fail or return an unexpected document fall back to
+// yt-dlp probing.
+constexpr char kTwitchWebClientId[] = "kimne78kx3ncx6brgo4mv6wki5h1ko";
+
+class TwitchStatusSource final : public IStatusSource
+{
+public:
+    QList<StatusLookupRequest> lookupRequests(const QString&, const QString& platformChannelId) const override
+    {
+        if (platformChannelId.isEmpty()) {
+            return {};
+        }
+
+        const QString query = QStringLiteral(
+            "query { users(logins: [\"%1\"]) { login stream { id createdAt } } }")
+            .arg(platformChannelId);
+        const QJsonObject payload{{QStringLiteral("query"), query}};
+
+        StatusLookupRequest request;
+        request.url = QUrl(QStringLiteral("https://gql.twitch.tv/gql"));
+        request.method = QByteArrayLiteral("POST");
+        request.body = QJsonDocument(payload).toJson(QJsonDocument::Compact);
+        request.headers.append({QByteArrayLiteral("Client-ID"), QByteArray(kTwitchWebClientId)});
+        request.headers.append({QByteArrayLiteral("Content-Type"), QByteArrayLiteral("application/json")});
+        return {request};
+    }
+
+    std::optional<StatusProbeResult> parseStatus(int lookupIndex, const QByteArray& response) const override
+    {
+        if (lookupIndex != 0) {
+            return std::nullopt;
+        }
+
+        const QJsonDocument document = QJsonDocument::fromJson(response);
+        if (!document.isObject()) {
+            return std::nullopt;
+        }
+        const QJsonObject root = document.object();
+        if (root.contains(QStringLiteral("errors"))) {
+            return std::nullopt;
+        }
+
+        const QJsonObject data = root.value(QStringLiteral("data")).toObject();
+        const QJsonArray users = data.value(QStringLiteral("users")).toArray();
+        if (users.isEmpty() || !users.first().isObject()) {
+            return std::nullopt;
+        }
+
+        const QJsonObject user = users.first().toObject();
+        if (!user.contains(QStringLiteral("stream"))) {
+            return std::nullopt;
+        }
+        const QJsonValue stream = user.value(QStringLiteral("stream"));
+        if (stream.isNull()) {
+            return StatusProbeResult{false, QDateTime()};
+        }
+        if (!stream.isObject()) {
+            return std::nullopt;
+        }
+
+        StatusProbeResult result;
+        result.online = true;
+        const QString createdAt = stream.toObject().value(QStringLiteral("createdAt")).toString();
+        if (!createdAt.isEmpty()) {
+            const QDateTime startedAt = QDateTime::fromString(createdAt, Qt::ISODate);
+            if (startedAt.isValid()) {
+                result.startedAt = startedAt.toUTC();
+            }
+        }
+        return result;
+    }
+};
+
+const TwitchStatusSource kTwitchStatusSource;
 
 const QSet<QString>& reservedNames()
 {
@@ -85,4 +165,9 @@ const IAvatarSource* TwitchAdapter::avatarSource() const
     // The channel page exposes the profile image as its Open Graph image.
     static const OpenGraphAvatarSource source;
     return &source;
+}
+
+const IStatusSource* TwitchAdapter::statusSource() const
+{
+    return &kTwitchStatusSource;
 }

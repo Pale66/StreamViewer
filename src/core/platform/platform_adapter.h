@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/platform/avatar_source.h"
+#include "core/platform/status_source.h"
 
 #include <QString>
 #include <QStringList>
@@ -51,6 +52,13 @@ public:
     // source means the platform offers no unauthenticated avatar lookup and the
     // UI falls back to a generated placeholder.
     virtual const IAvatarSource* avatarSource() const
+    {
+        return nullptr;
+    }
+
+    // Describes how the platform reports live status over HTTP. A null source
+    // means status probing falls back to yt-dlp for the platform.
+    virtual const IStatusSource* statusSource() const
     {
         return nullptr;
     }

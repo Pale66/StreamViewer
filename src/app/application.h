@@ -48,8 +48,8 @@ private:
     DvrRecorderFactory m_dvrRecorderFactory;
     YtdlpExtractor m_extractor;
     PlayerManager m_playerManager;
-    StatusService m_statusService;
     QNetworkAccessManager m_network;
+    StatusService m_statusService;
     AvatarStore m_avatarStore;
     AvatarService m_avatarService;
     PreviewService m_previewService;

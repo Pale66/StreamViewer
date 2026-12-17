@@ -11,6 +11,7 @@ public:
     std::optional<ChannelUrl> parse(const QString& input) const override;
     QString thumbnailUrl(const QString& platformChannelId) const override;
     const IAvatarSource* avatarSource() const override;
+    const IStatusSource* statusSource() const override;
     bool prefersPagePlayback() const override;
 
 private:

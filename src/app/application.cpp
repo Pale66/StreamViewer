@@ -18,8 +18,9 @@ Application::Application(Config config, Database database, QObject* parent)
     , m_dvrRecorderFactory(m_processRunner, m_config.ffmpegPath(), m_config.network.cookiesFile)
     , m_extractor(m_processRunner, m_registry, m_config.ytdlpPath(), m_config.network.cookiesFile)
     , m_playerManager(m_backendFactory, m_extractor, m_config, &m_dvrRecorderFactory)
-    , m_statusService(m_processRunner, m_config.ytdlpPath(), m_config.network.cookiesFile)
     , m_network()
+    , m_statusService(m_processRunner, m_registry, m_network, m_config.ytdlpPath(),
+                      m_config.network.cookiesFile)
     , m_avatarStore(m_database)
     , m_avatarService(m_avatarStore, m_registry, m_network, m_config.avatars.refreshHours)
     , m_previewService(m_processRunner, m_registry, m_network, m_config.ytdlpPath(), m_config.ffmpegPath(),

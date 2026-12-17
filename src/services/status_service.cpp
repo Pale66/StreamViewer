@@ -1,15 +1,26 @@
 #include "services/status_service.h"
 
+#include "core/platform/platform_adapter.h"
+#include "core/platform/platform_registry.h"
 #include "core/player/live_time.h"
 #include "services/process_runner.h"
 
 #include <QFileInfo>
-#include <QLoggingCategory>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QTimer>
 
 #include <utility>
 
 namespace {
+
+// Platform pages only hand their embedded data to a browser-like client.
+constexpr char kBrowserUserAgent[] =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/131.0.0.0 Safari/537.36 StreamViewer/0.1";
+
+constexpr int kLookupPayloadLimit = 4 * 1024 * 1024;
 
 bool usableField(const QString& value)
 {
@@ -55,9 +66,13 @@ StatusProbeResult parseStatusProbeOutput(const QString& output)
     return result;
 }
 
-StatusService::StatusService(ProcessRunner& runner, QString ytdlpPath, QString cookiesFile, QObject* parent)
+StatusService::StatusService(ProcessRunner& runner, const PlatformRegistry& registry,
+                             QNetworkAccessManager& network, QString ytdlpPath, QString cookiesFile,
+                             QObject* parent)
     : QObject(parent)
     , m_runner(runner)
+    , m_registry(registry)
+    , m_network(network)
     , m_ytdlpPath(std::move(ytdlpPath))
     , m_cookiesFile(std::move(cookiesFile))
 {
@@ -87,9 +102,13 @@ void StatusService::setChannels(const QList<Channel>& channels, int intervalSeco
         const auto existing = m_entries.constFind(channel.id);
         if (existing != m_entries.constEnd()) {
             entry = existing.value();
+            entry.platformId = channel.platformId;
+            entry.platformChannelId = channel.platformChannelId;
             entry.probeUrl = channel.probeUrl;
         } else {
             entry.channelId = channel.id;
+            entry.platformId = channel.platformId;
+            entry.platformChannelId = channel.platformChannelId;
             entry.probeUrl = channel.probeUrl;
             const qint64 staggerMs = static_cast<qint64>(position) * m_intervalSeconds * 1000 / count;
             entry.nextDue = now.addMSecs(staggerMs);
@@ -98,11 +117,9 @@ void StatusService::setChannels(const QList<Channel>& channels, int intervalSeco
         ++position;
     }
 
-    for (const Entry& entry : std::as_const(m_entries)) {
-        if (!updated.contains(entry.channelId)) {
-            if (!entry.jobId.isEmpty()) {
-                m_runner.cancel(entry.jobId);
-            }
+    for (Entry& removed : m_entries) {
+        if (!updated.contains(removed.channelId)) {
+            cancelProbe(removed);
         }
     }
 
@@ -127,11 +144,7 @@ void StatusService::stop()
     m_running = false;
     m_timer->stop();
     for (Entry& entry : m_entries) {
-        if (!entry.jobId.isEmpty()) {
-            m_runner.cancel(entry.jobId);
-            entry.jobId.clear();
-            entry.inFlight = false;
-        }
+        cancelProbe(entry);
     }
 }
 
@@ -150,7 +163,121 @@ void StatusService::tick()
 
 void StatusService::startProbe(Entry& entry)
 {
-    if (entry.probeUrl.isEmpty() || entry.jobId.isEmpty() == false) {
+    if (entry.inFlight) {
+        return;
+    }
+    if (entry.probeUrl.isEmpty()) {
+        entry.nextDue = QDateTime::currentDateTimeUtc().addSecs(m_intervalSeconds);
+        return;
+    }
+
+    const IPlatformAdapter* adapter = m_registry.adapterForId(entry.platformId);
+    const IStatusSource* source = adapter ? adapter->statusSource() : nullptr;
+    if (source) {
+        QList<StatusLookupRequest> requests = source->lookupRequests(entry.probeUrl, entry.platformChannelId);
+        requests.removeIf([](const StatusLookupRequest& request) {
+            return !request.url.isValid() || request.url.isEmpty();
+        });
+        if (!requests.isEmpty()) {
+            entry.lookupRequests = requests;
+            entry.lookupIndex = 0;
+            entry.inFlight = true;
+            startHttpLookup(entry);
+            return;
+        }
+    }
+
+    entry.inFlight = true;
+    startYtDlpProbe(entry);
+}
+
+void StatusService::startHttpLookup(Entry& entry)
+{
+    const StatusLookupRequest& lookup = entry.lookupRequests.at(entry.lookupIndex);
+
+    QNetworkRequest request{lookup.url};
+    request.setHeader(QNetworkRequest::UserAgentHeader, QString::fromLatin1(kBrowserUserAgent));
+    request.setRawHeader("Accept", "application/json,text/html;q=0.9,*/*;q=0.8");
+    request.setRawHeader("Accept-Language", "en-US,en;q=0.9");
+    for (const auto& header : lookup.headers) {
+        request.setRawHeader(header.first, header.second);
+    }
+    request.setTransferTimeout(15000);
+    request.setMaximumRedirectsAllowed(5);
+    request.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
+
+    const QByteArray method = lookup.method.isEmpty() ? QByteArrayLiteral("GET") : lookup.method.toUpper();
+    QNetworkReply* reply = method == QByteArrayLiteral("POST")
+        ? m_network.post(request, lookup.body)
+        : m_network.get(request);
+    entry.reply = reply;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        Entry* found = entryForReply(reply);
+        if (!found) {
+            reply->deleteLater();
+            return;
+        }
+        found->reply = nullptr;
+        handleHttpFinished(*found, reply);
+        reply->deleteLater();
+    });
+}
+
+void StatusService::handleHttpFinished(Entry& entry, QNetworkReply* reply)
+{
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    const QByteArray data = reply->readAll();
+    const QNetworkReply::NetworkError error = reply->error();
+    const bool usable = error == QNetworkReply::NoError && !data.isEmpty()
+        && data.size() <= kLookupPayloadLimit;
+
+    if (usable) {
+        const IPlatformAdapter* adapter = m_registry.adapterForId(entry.platformId);
+        const IStatusSource* source = adapter ? adapter->statusSource() : nullptr;
+        const std::optional<StatusProbeResult> probe = source
+            ? source->parseStatus(entry.lookupIndex, data)
+            : std::nullopt;
+        if (probe) {
+            entry.lookupRequests.clear();
+            entry.lookupIndex = 0;
+            entry.inFlight = false;
+
+            const QDateTime now = QDateTime::currentDateTimeUtc();
+            entry.failures = 0;
+            entry.nextDue = now.addSecs(m_intervalSeconds);
+            emit statusUpdated(entry.channelId, probe->online, probe->startedAt, now);
+            return;
+        }
+        qDebug("Status lookup for channel %lld returned an indeterminate document: %s (%lld bytes).",
+               static_cast<long long>(entry.channelId),
+               qPrintable(entry.lookupRequests.at(entry.lookupIndex).url.toString()),
+               static_cast<long long>(data.size()));
+    } else {
+        qDebug("Status lookup for channel %lld failed: %s (http %d, %lld bytes, %s)",
+               static_cast<long long>(entry.channelId),
+               qPrintable(entry.lookupRequests.at(entry.lookupIndex).url.toString()), status,
+               static_cast<long long>(data.size()), qPrintable(reply->errorString()));
+    }
+
+    ++entry.lookupIndex;
+    if (entry.lookupIndex < entry.lookupRequests.size()) {
+        startHttpLookup(entry);
+        return;
+    }
+
+    qDebug("Status lookup for channel %lld falling back to yt-dlp.",
+           static_cast<long long>(entry.channelId));
+    entry.lookupRequests.clear();
+    entry.lookupIndex = 0;
+    startYtDlpProbe(entry);
+}
+
+void StatusService::startYtDlpProbe(Entry& entry)
+{
+    if (entry.probeUrl.isEmpty()) {
+        entry.inFlight = false;
+        entry.nextDue = QDateTime::currentDateTimeUtc().addSecs(m_intervalSeconds);
         return;
     }
 
@@ -165,7 +292,6 @@ void StatusService::startProbe(Entry& entry)
     }
     arguments << entry.probeUrl;
 
-    entry.inFlight = true;
     entry.jobId = m_runner.run(m_ytdlpPath, arguments, 45000);
 }
 
@@ -208,10 +334,37 @@ void StatusService::onFinished(const QString& jobId, const ProcessResult& result
     emit statusUpdated(entry->channelId, probe.online, probe.startedAt, now);
 }
 
+void StatusService::cancelProbe(Entry& entry)
+{
+    if (entry.reply) {
+        QObject::disconnect(entry.reply, nullptr, this, nullptr);
+        entry.reply->abort();
+        entry.reply->deleteLater();
+        entry.reply = nullptr;
+    }
+    if (!entry.jobId.isEmpty()) {
+        m_runner.cancel(entry.jobId);
+        entry.jobId.clear();
+    }
+    entry.lookupRequests.clear();
+    entry.lookupIndex = 0;
+    entry.inFlight = false;
+}
+
 StatusService::Entry* StatusService::entryForJob(const QString& jobId)
 {
     for (Entry& entry : m_entries) {
         if (entry.jobId == jobId) {
+            return &entry;
+        }
+    }
+    return nullptr;
+}
+
+StatusService::Entry* StatusService::entryForReply(QNetworkReply* reply)
+{
+    for (Entry& entry : m_entries) {
+        if (entry.reply == reply) {
             return &entry;
         }
     }

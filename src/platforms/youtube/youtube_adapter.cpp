@@ -1,8 +1,10 @@
 #include "platforms/youtube/youtube_adapter.h"
 
 #include "core/platform/avatar_source.h"
+#include "core/platform/status_source.h"
 #include "core/platform/url_utils.h"
 
+#include <QRegularExpression>
 #include <QUrlQuery>
 
 QString YouTubeAdapter::id() const
@@ -46,6 +48,73 @@ private:
 };
 
 const YouTubeAvatarSource kYouTubeAvatarSource;
+
+// The channel's /live URL either redirects to the live watch page, whose
+// embedded data marks the broadcast as live and carries its start time, or
+// renders the normal channel page. Both the live data and the markers of a
+// normal page are embedded in escaped JSON inside the HTML. A page without
+// either marker (for example a bot or consent stub) is indeterminate and
+// falls back to yt-dlp.
+class YouTubeStatusSource final : public IStatusSource
+{
+public:
+    QList<StatusLookupRequest> lookupRequests(const QString& probeUrl, const QString&) const override
+    {
+        if (probeUrl.isEmpty()) {
+            return {};
+        }
+        StatusLookupRequest request;
+        request.url = QUrl(probeUrl);
+        return {request};
+    }
+
+    std::optional<StatusProbeResult> parseStatus(int lookupIndex, const QByteArray& response) const override
+    {
+        if (lookupIndex != 0) {
+            return std::nullopt;
+        }
+
+        const QString html = QString::fromUtf8(response);
+        if (html.isEmpty()) {
+            return std::nullopt;
+        }
+
+        static const QRegularExpression liveDetailsPattern(
+            QStringLiteral(R"(\\?"liveBroadcastDetails\\?"\s*:\s*\{([^{}]*)\})"));
+        static const QRegularExpression isLiveNowPattern(
+            QStringLiteral(R"(\\?"isLiveNow\\?"\s*:\s*true)"));
+        static const QRegularExpression startTimestampPattern(
+            QStringLiteral(R"(\\?"startTimestamp\\?"\s*:\s*\\?"([^"\\]+)\\?)"));
+        static const QRegularExpression channelMarkerPattern(
+            QStringLiteral(R"(\\?"channelMetadataRenderer\\?")"));
+        static const QRegularExpression videoMarkerPattern(
+            QStringLiteral(R"(\\?"videoDetails\\?")"));
+
+        const QRegularExpressionMatch liveDetails = liveDetailsPattern.match(html);
+        if (liveDetails.hasMatch()) {
+            const QString details = liveDetails.captured(1);
+            if (isLiveNowPattern.match(details).hasMatch()) {
+                StatusProbeResult result;
+                result.online = true;
+                const QRegularExpressionMatch start = startTimestampPattern.match(details);
+                if (start.hasMatch()) {
+                    const QDateTime startedAt = QDateTime::fromString(start.captured(1), Qt::ISODate);
+                    if (startedAt.isValid()) {
+                        result.startedAt = startedAt.toUTC();
+                    }
+                }
+                return result;
+            }
+        }
+
+        if (channelMarkerPattern.match(html).hasMatch() || videoMarkerPattern.match(html).hasMatch()) {
+            return StatusProbeResult{false, QDateTime()};
+        }
+        return std::nullopt;
+    }
+};
+
+const YouTubeStatusSource kYouTubeStatusSource;
 
 } // namespace
 
@@ -150,6 +219,11 @@ const IAvatarSource* YouTubeAdapter::avatarSource() const
     // image. A single video has no channel profile to read one from.
     static const YouTubeAvatarSource source;
     return &source;
+}
+
+const IStatusSource* YouTubeAdapter::statusSource() const
+{
+    return &kYouTubeStatusSource;
 }
 
 bool YouTubeAdapter::prefersPagePlayback() const
