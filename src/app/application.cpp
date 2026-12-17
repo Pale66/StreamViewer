@@ -54,6 +54,13 @@ bool Application::initialize(QString* error)
         return fail(QStringLiteral("Could not load the saved channels:\n%1").arg(databaseError));
     }
 
+    // Persisted online state belongs to the previous session; start every
+    // channel offline and let the status probes rebuild it.
+    QString statusError;
+    if (!m_catalog.invalidateStatuses(&statusError)) {
+        qWarning("Could not invalidate saved channel statuses: %s", qPrintable(statusError));
+    }
+
     // Stored avatars are served from memory so the first paint already shows
     // them; the network refresh starts in the background afterwards.
     m_avatarService.load();
@@ -66,6 +73,7 @@ bool Application::initialize(QString* error)
                                             m_statusService, m_avatarService, m_previewService);
 
     m_statusService.setChannels(m_catalog.channels(), m_config.status.intervalSeconds);
+    m_statusService.recheckAll();
     m_statusService.start();
 
     qInfo("Stream Viewer initialized with %lld saved channel(s).",

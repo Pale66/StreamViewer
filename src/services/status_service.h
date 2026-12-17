@@ -36,6 +36,7 @@ public:
     ~StatusService() override;
 
     void setChannels(const QList<Channel>& channels, int intervalSeconds);
+    void recheckAll();
     void start();
     void stop();
 

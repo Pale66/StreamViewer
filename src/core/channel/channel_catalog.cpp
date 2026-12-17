@@ -104,6 +104,26 @@ bool ChannelCatalog::remove(qint64 channelId, QString* error)
     return true;
 }
 
+bool ChannelCatalog::invalidateStatuses(QString* error)
+{
+    bool hadSavedStatus = false;
+    for (Channel& channel : m_channels) {
+        if (channel.online || channel.lastChecked.isValid()) {
+            hadSavedStatus = true;
+        }
+        channel.online = false;
+        channel.lastChecked = QDateTime();
+        channel.liveSince = QDateTime();
+    }
+
+    if (hadSavedStatus && !m_store.clearStatuses(error)) {
+        return false;
+    }
+
+    emit channelsChanged();
+    return true;
+}
+
 bool ChannelCatalog::applyStatus(qint64 channelId, bool online, const QDateTime& startedAt,
                                  const QDateTime& checkedAt)
 {

@@ -84,6 +84,9 @@ void DatabaseTest::rejectsOperationsWhenClosed()
     QVERIFY(!error.isEmpty());
     QVERIFY(!store.remove(1, &error));
     QVERIFY(!store.updateStatus(1, true, QDateTime::currentDateTimeUtc(), &error));
+    error.clear();
+    QVERIFY(!store.clearStatuses(&error));
+    QVERIFY(!error.isEmpty());
 }
 
 void DatabaseTest::addsLoadsAndRemovesChannels()
@@ -120,6 +123,12 @@ void DatabaseTest::addsLoadsAndRemovesChannels()
     QCOMPARE(loaded.size(), 1);
     QVERIFY(loaded.first().online);
     QCOMPARE(loaded.first().lastChecked, checkedAt);
+
+    QVERIFY2(store.clearStatuses(&error), qPrintable(error));
+    loaded = store.load(&error);
+    QCOMPARE(loaded.size(), 1);
+    QVERIFY(!loaded.first().online);
+    QVERIFY(!loaded.first().lastChecked.isValid());
 
     QVERIFY2(store.remove(channel.id, &error), qPrintable(error));
     QVERIFY(store.load(&error).isEmpty());

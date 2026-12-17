@@ -205,3 +205,22 @@ bool ChannelStore::updateStatus(qint64 channelId, bool online, const QDateTime& 
     }
     return true;
 }
+
+bool ChannelStore::clearStatuses(QString* error)
+{
+    if (!m_database.isOpen()) {
+        setError(error, QStringLiteral("The database is not open."));
+        return false;
+    }
+
+    char* message = nullptr;
+    const int result = sqlite3_exec(m_database.handle(),
+                                    "UPDATE channels SET online = 0, last_checked = NULL;",
+                                    nullptr, nullptr, &message);
+    if (result != SQLITE_OK) {
+        setError(error, message ? QString::fromUtf8(message) : storeError(m_database.handle()));
+        sqlite3_free(message);
+        return false;
+    }
+    return true;
+}

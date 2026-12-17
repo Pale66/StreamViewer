@@ -30,6 +30,10 @@ public:
     bool applyStatus(qint64 channelId, bool online, const QDateTime& startedAt,
                      const QDateTime& checkedAt);
 
+    // Drops saved online state at startup so every channel starts offline and
+    // its status is re-probed.
+    bool invalidateStatuses(QString* error = nullptr);
+
 signals:
     void channelsChanged();
     void channelAdded(qint64 channelId);

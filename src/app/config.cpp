@@ -89,7 +89,7 @@ Config Config::fromValues(const QHash<QString, QString>& values)
                                                    5, 1, 3600);
     config.preview.concurrency = clampedInt(values, QStringLiteral("preview/concurrency"), 3, 1, 8);
     config.preview.resolveTtlMinutes = clampedInt(values, QStringLiteral("preview/resolve_ttl_minutes"), 3, 1, 60);
-    config.status.intervalSeconds = clampedInt(values, QStringLiteral("status/interval_seconds"), 60, 10, 3600);
+    config.status.intervalSeconds = clampedInt(values, QStringLiteral("status/interval_seconds"), 60, 5, 3600);
     config.media.ytdlpPath = normalizedString(values, QStringLiteral("media/ytdlp_path"));
     config.media.ffmpegPath = normalizedString(values, QStringLiteral("media/ffmpeg_path"));
     config.playback.defaultQuality = values.value(QStringLiteral("playback/default_quality")).trimmed();
@@ -123,7 +123,7 @@ QHash<QString, QString> Config::toValues(const Config& config)
     values.insert(QStringLiteral("preview/resolve_ttl_minutes"),
                   QString::number(qBound(1, config.preview.resolveTtlMinutes, 60)));
     values.insert(QStringLiteral("status/interval_seconds"),
-                  QString::number(qBound(10, config.status.intervalSeconds, 3600)));
+                  QString::number(qBound(5, config.status.intervalSeconds, 3600)));
     values.insert(QStringLiteral("media/ytdlp_path"), config.media.ytdlpPath.trimmed());
     values.insert(QStringLiteral("media/ffmpeg_path"), config.media.ffmpegPath.trimmed());
 

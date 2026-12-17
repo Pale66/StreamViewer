@@ -33,12 +33,18 @@ constexpr int kLogTailLines = 5000;
 constexpr qint64 kLogTailBytes = 512 * 1024;
 constexpr int kLogRefreshMs = 1000;
 
-void addField(QFormLayout* form, const QString& key, QWidget* editor, const QString& tooltip)
+void addField(QFormLayout* form, const QString& key, QWidget* editor, const QString& tooltip,
+              const QString& range = QString())
 {
-    auto* label = new QLabel(key);
+    auto* label = new QLabel(range.isEmpty() ? key : QStringLiteral("%1 (%2)").arg(key, range));
     label->setBuddy(editor);
     label->setStyleSheet(QStringLiteral("color: #c6cad2;"));
-    editor->setToolTip(tooltip);
+    QString fullTooltip = tooltip;
+    if (!range.isEmpty()) {
+        fullTooltip += QStringLiteral(" Range: %1.").arg(range);
+        editor->setAccessibleDescription(QStringLiteral("Range: %1").arg(range));
+    }
+    editor->setToolTip(fullTooltip);
     editor->setAccessibleName(key);
     form->addRow(label, editor);
 }
@@ -144,33 +150,37 @@ SettingsPage::SettingsPage(SettingsStore& settingsStore, const Config& initialCo
     m_columns = new QSpinBox();
     m_columns->setRange(1, 10);
     addField(uiForm, QStringLiteral("columns"), m_columns,
-             QStringLiteral("Channel browser column count."));
+             QStringLiteral("Channel browser column count."), QStringLiteral("1-10"));
     m_sidebarWidth = new QSpinBox();
     m_sidebarWidth->setRange(Config::kSidebarMinWidth, Config::kSidebarMaxWidth);
     addField(uiForm, QStringLiteral("sidebar_width"), m_sidebarWidth,
-             QStringLiteral("Remembered sidebar width in pixels; updated when the application closes."));
+             QStringLiteral("Remembered sidebar width in pixels; updated when the application closes."),
+             QStringLiteral("%1-%2").arg(Config::kSidebarMinWidth).arg(Config::kSidebarMaxWidth));
 
     // [preview]
     QFormLayout* previewForm = addSection(sections, QStringLiteral("[preview]"));
     m_previewEveryN = new QSpinBox();
     m_previewEveryN->setRange(1, 3600);
     addField(previewForm, QStringLiteral("every_n_status_checks"), m_previewEveryN,
-             QStringLiteral("Retrieve a preview on every Nth successful online status check."));
+             QStringLiteral("Retrieve a preview on every Nth successful online status check."),
+             QStringLiteral("1-3600"));
     m_previewConcurrency = new QSpinBox();
     m_previewConcurrency->setRange(1, 8);
     addField(previewForm, QStringLiteral("concurrency"), m_previewConcurrency,
-             QStringLiteral("Maximum concurrent capture jobs."));
+             QStringLiteral("Maximum concurrent capture jobs."), QStringLiteral("1-8"));
     m_previewResolveTtl = new QSpinBox();
     m_previewResolveTtl->setRange(1, 60);
     addField(previewForm, QStringLiteral("resolve_ttl_minutes"), m_previewResolveTtl,
-             QStringLiteral("How long a resolved preview source is cached, in minutes."));
+             QStringLiteral("How long a resolved preview source is cached, in minutes."),
+             QStringLiteral("1-60 min"));
 
     // [status]
     QFormLayout* statusForm = addSection(sections, QStringLiteral("[status]"));
     m_statusInterval = new QSpinBox();
-    m_statusInterval->setRange(10, 3600);
+    m_statusInterval->setRange(5, 3600);
     addField(statusForm, QStringLiteral("interval_seconds"), m_statusInterval,
-             QStringLiteral("Online-status probe interval per channel, in seconds."));
+             QStringLiteral("Online-status probe interval per channel, in seconds."),
+             QStringLiteral("5-3600 s"));
 
     // [media]
     QFormLayout* mediaForm = addSection(sections, QStringLiteral("[media]"));
@@ -192,7 +202,8 @@ SettingsPage::SettingsPage(SettingsStore& settingsStore, const Config& initialCo
     m_staleUrlMinutes = new QSpinBox();
     m_staleUrlMinutes->setRange(1, 1440);
     addField(playbackForm, QStringLiteral("stale_url_minutes"), m_staleUrlMinutes,
-             QStringLiteral("Age after which a resolved stream URL must be re-extracted, in minutes."));
+             QStringLiteral("Age after which a resolved stream URL must be re-extracted, in minutes."),
+             QStringLiteral("1-1440 min"));
 
     // [dvr]
     QFormLayout* dvrForm = addSection(sections, QStringLiteral("[dvr]"));
@@ -213,14 +224,16 @@ SettingsPage::SettingsPage(SettingsStore& settingsStore, const Config& initialCo
     m_dvrWindowMinutes->setSpecialValueText(QStringLiteral("Unlimited"));
     m_dvrWindowMinutes->setSuffix(QStringLiteral(" min"));
     addField(dvrForm, QStringLiteral("window_minutes"), m_dvrWindowMinutes,
-             QStringLiteral("Rolling time retained per pane in minutes. Zero keeps the whole session."));
+             QStringLiteral("Rolling time retained per pane in minutes. Zero keeps the whole session."),
+             QStringLiteral("0-525600 min"));
     m_dvrDiskLimitMb = new QSpinBox();
     m_dvrDiskLimitMb->setRange(0, 1048576);
     m_dvrDiskLimitMb->setSingleStep(256);
     m_dvrDiskLimitMb->setSpecialValueText(QStringLiteral("Unlimited"));
     m_dvrDiskLimitMb->setSuffix(QStringLiteral(" MB"));
     addField(dvrForm, QStringLiteral("disk_limit_mb"), m_dvrDiskLimitMb,
-             QStringLiteral("Total DVR buffer limit across panes in MB. Zero means unlimited."));
+             QStringLiteral("Total DVR buffer limit across panes in MB. Zero means unlimited."),
+             QStringLiteral("0-1048576 MB"));
 
     // [network]
     QFormLayout* networkForm = addSection(sections, QStringLiteral("[network]"));
@@ -234,7 +247,8 @@ SettingsPage::SettingsPage(SettingsStore& settingsStore, const Config& initialCo
     m_avatarRefreshHours = new QSpinBox();
     m_avatarRefreshHours->setRange(1, 720);
     addField(avatarsForm, QStringLiteral("refresh_hours"), m_avatarRefreshHours,
-             QStringLiteral("Age after which a stored channel avatar is refreshed, in hours."));
+             QStringLiteral("Age after which a stored channel avatar is refreshed, in hours."),
+             QStringLiteral("1-720 h"));
     sections->addStretch(1);
 
     scroll->setWidget(content);

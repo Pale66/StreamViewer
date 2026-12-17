@@ -71,6 +71,18 @@ public:
         }
         return false;
     }
+
+    bool clearStatuses(QString*) override
+    {
+        ++clearStatusCalls;
+        for (Channel& channel : channels) {
+            channel.online = false;
+            channel.lastChecked = QDateTime();
+        }
+        return true;
+    }
+
+    int clearStatusCalls = 0;
 };
 
 } // namespace
@@ -85,6 +97,7 @@ private slots:
     void catalogAddsAndRejectsDuplicates();
     void catalogRemovesChannels();
     void catalogAppliesStatus();
+    void catalogInvalidatesStatuses();
 };
 
 void ChannelTest::sortsOnlineFirstThenName()
@@ -195,6 +208,35 @@ void ChannelTest::catalogAppliesStatus()
     QVERIFY(!catalog.find(channelId)->liveSince.isValid());
 
     QVERIFY(!catalog.applyStatus(9999, true, startedAt, checkedAt));
+}
+
+void ChannelTest::catalogInvalidatesStatuses()
+{
+    FakeStore store;
+    ChannelCatalog catalog(store);
+    QVERIFY(catalog.add(makeUrl(QStringLiteral("Online"), QStringLiteral("twitch"), QStringLiteral("online"))));
+    QVERIFY(catalog.add(makeUrl(QStringLiteral("Offline"), QStringLiteral("twitch"), QStringLiteral("offline"))));
+
+    const qint64 onlineId = catalog.channels().first().id;
+    const qint64 offlineId = catalog.channels().last().id;
+    const QDateTime checkedAt = QDateTime::fromString(QStringLiteral("2026-12-11T10:00:00Z"), Qt::ISODate);
+    QVERIFY(catalog.applyStatus(onlineId, true, checkedAt.addSecs(-3600), checkedAt));
+    store.channels[0].lastChecked = checkedAt;
+    store.clearStatusCalls = 0;
+
+    QSignalSpy updatedSpy(&catalog, &ChannelCatalog::channelUpdated);
+    QString error;
+    QVERIFY2(catalog.invalidateStatuses(&error), qPrintable(error));
+    QCOMPARE(store.clearStatusCalls, 1);
+    QCOMPARE(updatedSpy.count(), 0);
+    QVERIFY(!catalog.find(onlineId)->online);
+    QVERIFY(!catalog.find(onlineId)->lastChecked.isValid());
+    QVERIFY(!catalog.find(onlineId)->liveSince.isValid());
+    QVERIFY(!catalog.find(offlineId)->online);
+
+    // Nothing persisted means no extra database write.
+    QVERIFY(catalog.invalidateStatuses(&error));
+    QCOMPARE(store.clearStatusCalls, 1);
 }
 
 QTEST_GUILESS_MAIN(ChannelTest)

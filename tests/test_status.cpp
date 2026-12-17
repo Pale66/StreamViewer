@@ -35,13 +35,14 @@ class FakeStatusSource final : public IStatusSource
 public:
     QString url;
 
-    QList<StatusLookupRequest> lookupRequests(const QString&, const QString&) const override
+    QList<StatusLookupRequest> lookupRequests(const QString& probeUrl, const QString&) const override
     {
-        if (url.isEmpty()) {
+        const QString target = !probeUrl.isEmpty() ? probeUrl : url;
+        if (target.isEmpty()) {
             return {};
         }
         StatusLookupRequest request;
-        request.url = QUrl(url);
+        request.url = QUrl(target);
         return {request};
     }
 
@@ -148,6 +149,7 @@ private slots:
     void kickStatusSource();
     void httpLookupUpdatesStatus();
     void indeterminateLookupFallsBackToYtDlp();
+    void recheckAllProbesChannelsImmediately();
 };
 
 void StatusServiceTest::twitchStatusSource()
@@ -314,6 +316,35 @@ void StatusServiceTest::indeterminateLookupFallsBackToYtDlp()
     QCOMPARE(updated.count(), 0);
     QCOMPARE(server.hits.count(QStringLiteral("/status")), 1);
     QVERIFY(failed.first().at(1).toString().contains(QStringLiteral("yt-dlp")));
+    service.stop();
+}
+
+void StatusServiceTest::recheckAllProbesChannelsImmediately()
+{
+    TestServer server;
+    PlatformRegistry registry;
+    auto adapter = std::make_unique<FakeStatusAdapter>();
+    FakeStatusAdapter* fake = adapter.get();
+    registry.registerAdapter(std::move(adapter));
+
+    ProcessRunner runner;
+    QNetworkAccessManager network;
+    StatusService service(runner, registry, network, QStringLiteral("C:/missing/yt-dlp.exe"), QString());
+
+    Channel first = makeChannel(1);
+    Channel second = makeChannel(2);
+    first.probeUrl = server.baseUrl() + QStringLiteral("/one");
+    second.probeUrl = server.baseUrl() + QStringLiteral("/two");
+    fake->source.url = server.baseUrl();
+
+    QSignalSpy updated(&service, &StatusService::statusUpdated);
+    service.setChannels({first, second}, 3600);
+    service.recheckAll();
+    service.start();
+
+    QTRY_COMPARE_WITH_TIMEOUT(updated.count(), 2, 8000);
+    QCOMPARE(server.hits.count(QStringLiteral("/one")), 1);
+    QCOMPARE(server.hits.count(QStringLiteral("/two")), 1);
     service.stop();
 }
 

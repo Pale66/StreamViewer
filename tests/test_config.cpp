@@ -213,7 +213,7 @@ void ConfigTest::clampsAndNormalizesValues()
     QCOMPARE(config.preview.everyNStatusChecks, 1);
     QCOMPARE(config.preview.concurrency, 1);
     QCOMPARE(config.preview.resolveTtlMinutes, 60);
-    QCOMPARE(config.status.intervalSeconds, 10);
+    QCOMPARE(config.status.intervalSeconds, 5);
     QCOMPARE(config.media.ytdlpPath, QStringLiteral("C:/tools/yt-dlp.exe"));
     QCOMPARE(config.playback.defaultQuality, QStringLiteral("best"));
     QCOMPARE(config.playback.staleUrlMinutes, 1);

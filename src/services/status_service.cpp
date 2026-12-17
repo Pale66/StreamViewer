@@ -90,7 +90,7 @@ StatusService::~StatusService()
 
 void StatusService::setChannels(const QList<Channel>& channels, int intervalSeconds)
 {
-    m_intervalSeconds = qBound(10, intervalSeconds, 3600);
+    m_intervalSeconds = qBound(5, intervalSeconds, 3600);
 
     QHash<qint64, Entry> updated;
     const int count = qMax(1, channels.size());
@@ -124,6 +124,20 @@ void StatusService::setChannels(const QList<Channel>& channels, int intervalSeco
     }
 
     m_entries = updated;
+}
+
+void StatusService::recheckAll()
+{
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    for (Entry& entry : m_entries) {
+        entry.failures = 0;
+        if (!entry.inFlight) {
+            entry.nextDue = now;
+        }
+    }
+    if (m_running) {
+        tick();
+    }
 }
 
 void StatusService::start()
