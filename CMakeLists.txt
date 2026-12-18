@@ -28,6 +28,19 @@ find_path(MPV_INCLUDE_DIR NAMES mpv/client.h HINTS "${MPV_ROOT}/include" REQUIRE
 find_library(MPV_LIBRARY NAMES libmpv mpv HINTS "${MPV_ROOT}" REQUIRED)
 
 # ---------------------------------------------------------------------------
+# WebView2 (bundled Fixed Version runtime, used only by chat tiles)
+# ---------------------------------------------------------------------------
+set(WEBVIEW2_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/webview2" CACHE PATH "WebView2 package root")
+set(WEBVIEW2_SDK_DIR "${WEBVIEW2_ROOT}/sdk")
+set(WEBVIEW2_RUNTIME_DIR "${WEBVIEW2_ROOT}/runtime")
+if(NOT EXISTS "${WEBVIEW2_SDK_DIR}/build/native/include/WebView2.h"
+   OR NOT EXISTS "${WEBVIEW2_SDK_DIR}/build/native/x64/WebView2Loader.dll.lib"
+   OR NOT EXISTS "${WEBVIEW2_SDK_DIR}/build/native/x64/WebView2Loader.dll"
+   OR NOT EXISTS "${WEBVIEW2_RUNTIME_DIR}/msedgewebview2.exe")
+    message(FATAL_ERROR "Missing pinned WebView2 SDK or Fixed Version runtime in ${WEBVIEW2_ROOT}. Run tools/fetch-deps.ps1 first.")
+endif()
+
+# ---------------------------------------------------------------------------
 # SQLite (amalgamation, compiled into the application)
 # ---------------------------------------------------------------------------
 set(SQLITE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/sqlite")
@@ -179,6 +192,8 @@ add_custom_command(TARGET StreamViewer POST_BUILD
         "${CMAKE_CURRENT_SOURCE_DIR}/third_party/bin/yt-dlp.exe" "$<TARGET_FILE_DIR:StreamViewer>"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/third_party/ffmpeg/bin/ffmpeg.exe" "$<TARGET_FILE_DIR:StreamViewer>"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${WEBVIEW2_SDK_DIR}/build/native/x64/WebView2Loader.dll" "$<TARGET_FILE_DIR:StreamViewer>"
     VERBATIM
 )
 

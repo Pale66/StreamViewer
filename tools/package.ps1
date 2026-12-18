@@ -87,6 +87,20 @@ if (-not $libmpv) {
 Write-Step "bundling $($libmpv.Name)"
 Copy-Item $libmpv.FullName $dist
 
+$webViewLoader = Join-Path $ThirdParty 'webview2\sdk\build\native\x64\WebView2Loader.dll'
+if (-not (Test-Path $webViewLoader)) {
+    throw 'WebView2Loader.dll not found in third_party/webview2/sdk. Run tools/fetch-deps.ps1 first.'
+}
+Write-Step 'bundling WebView2Loader.dll'
+Copy-Item $webViewLoader $dist
+
+$webViewRuntime = Join-Path $ThirdParty 'webview2\runtime'
+if (-not (Test-Path (Join-Path $webViewRuntime 'msedgewebview2.exe'))) {
+    throw 'WebView2 Fixed Version runtime not found in third_party/webview2/runtime. Run tools/fetch-deps.ps1 first.'
+}
+Write-Step 'bundling WebView2 Fixed Version runtime'
+Copy-Item $webViewRuntime (Join-Path $dist 'WebView2Runtime') -Recurse
+
 $runtimeDlls = @('msvcp140.dll', 'msvcp140_1.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')
 $missingRuntime = @($runtimeDlls | Where-Object { -not (Test-Path (Join-Path $dist $_)) })
 

@@ -36,6 +36,16 @@
     "archive": "yt-dlp.exe",
     "sha256": "ac8abef21e2c2a6a341cff7969b05497aad40390b22beb5ab1bd1cdcf8792df5"
   },
+  "webview2": {
+    "sdkVersion": "1.0.4370.26",
+    "sdkUrl": "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4370.26/microsoft.web.webview2.1.0.4370.26.nupkg",
+    "sdkArchive": "microsoft.web.webview2.1.0.4370.26.nupkg",
+    "sdkSha256": "1c0dacac84b70109b3fd42f90c53a0ba942abc3a87590d7a4e0ccd86e4a06cf4",
+    "runtimeVersion": "159.0.4402.70",
+    "runtimeUrl": "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/3fb7ef11-40f5-4dbd-b8c9-59180e05f5e4/Microsoft.WebView2.FixedVersionRuntime.159.0.4402.70.x64.cab",
+    "runtimeArchive": "Microsoft.WebView2.FixedVersionRuntime.159.0.4402.70.x64.cab",
+    "runtimeSha256": "59237e92e5e739212ee8c319d4fe6ef589be83ebf6b488dbaad7f0c9d58140eb"
+  },
   "sqlite": {
     "version": "3.55.0",
     "url": "https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip",
