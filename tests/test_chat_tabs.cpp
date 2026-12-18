@@ -63,6 +63,7 @@ void ChatTabsTest::buildsTwitchTabsInOpenOrder()
     QCOMPARE(tabs.size(), 3);
     QCOMPARE(tabs.at(0).sessionId, QStringLiteral("ses_2"));
     QCOMPARE(tabs.at(0).title, QStringLiteral("Alpha"));
+    QCOMPARE(tabs.at(0).platformId, QStringLiteral("twitch"));
     QCOMPARE(tabs.at(0).url, QUrl(QStringLiteral("https://www.twitch.tv/popout/alpha/chat")));
     QCOMPARE(tabs.at(1).sessionId, QStringLiteral("ses_5"));
     QCOMPARE(tabs.at(2).sessionId, QStringLiteral("ses_9"));

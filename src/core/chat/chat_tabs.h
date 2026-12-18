@@ -16,10 +16,12 @@ struct ChatTab
     QString sessionId;
     QString title;
     QUrl url;
+    QString platformId;
 
     bool operator==(const ChatTab& other) const
     {
-        return sessionId == other.sessionId && title == other.title && url == other.url;
+        return sessionId == other.sessionId && title == other.title && url == other.url
+            && platformId == other.platformId;
     }
 };
 

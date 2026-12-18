@@ -45,6 +45,7 @@ QList<ChatTab> buildTabs(const QList<const PlayerSession*>& sessions,
         tab.title = session->channel.displayName.isEmpty() ? session->channel.platformChannelId
                                                            : session->channel.displayName;
         tab.url = url;
+        tab.platformId = session->channel.platformId;
         tabs.append(tab);
     }
     return tabs;
