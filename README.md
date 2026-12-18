@@ -45,6 +45,16 @@ The application is implemented end to end and the unit tests pass locally. Remai
 - Loading, playing, paused, stopped, unavailable, and error states are shown in the pane. Errors offer a retry action and do not affect other streams.
 - The Player page starts empty on every launch; its layout and state are not persisted.
 
+### Twitch chat tiles
+
+- The sidebar's **New chat** button creates a session-only chat tile in the Player page. Each click or drag creates an independent tile; drag the button onto an existing pane to split it on the nearest side, like dragging a channel tile.
+- A chat tile shows Twitch popout chat tabs, one for every open Twitch stream pane regardless of playback state. Kick and YouTube channels never contribute chat tabs in v1. Tabs follow the order in which streams were opened.
+- Opening or closing a Twitch stream updates every chat tile. Each tile keeps its own selected tab; if that stream closes, the tile selects an adjacent remaining tab, otherwise the first remaining tab, or shows an empty state.
+- Each tab keeps its own live WebView, including unselected background tabs, so chats keep receiving messages and switching tabs is immediate without reloading history. Only the selected tab's WebView is visible.
+- A chat tile's top bar holds its tabs and the maximize, full screen, and close controls; drag empty space in the bar to move or swap the tile through the normal pane-drag rules. Chat tiles participate in resizing, splitting, maximize, full screen, and focus modes like player panes. While a drop preview overlay is shown, native chat content is temporarily hidden and restored without navigating.
+- Browsing is anonymous and read-only. No login or chat posting is offered, top-level navigation is restricted to Twitch's popout chat page, external links and new windows open in the system browser, browser permissions and downloads are denied, and temporary browser data uses an ephemeral profile that is removed when the application exits.
+- Chat tiles, selected tabs, chat history, and chat settings are not persisted; they start empty on every launch. When the bundled WebView2 runtime cannot start, the tile shows an error without disturbing other panes.
+
 ### DVR
 
 DVR is disabled by default and is selected in Settings with `[dvr] mode`:
@@ -91,7 +101,9 @@ To add a channel, paste its URL into the input above the channel list and press 
 
 To watch streams, click a channel tile, or use the `+` overlay button to add it while staying in the sidebar. Add more channels to build a tiled layout. From the Player page you can also drag a sidebar tile onto an existing pane: the highlighted half shows where the new pane will appear, splitting the target on its left, right, top, or bottom. To rearrange open streams, drag one pane by its video or status area onto another: drop in the middle to swap the two streams in place, or drop on a side to move the dragged stream there while its old slot closes. Drag the handles between panes, or between the Player and the sidebar, to resize them; dragging the sidebar narrow enough switches its tiles to avatars.
 
-Tiles are keyboard accessible: Enter or Space opens the focused tile, and the Menu key or Shift+F10 opens its context menu.
+To open Twitch chat, click **New chat** in the sidebar. The chat tile gets a tab for each open Twitch stream; switch tabs to change the shown channel, close the tile with its close button, or drag it from the empty part of its top bar to move or swap it. Drag the **New chat** button onto a pane to create another independent chat tile on that side.
+
+Tiles are keyboard accessible: Enter or Space opens the focused tile, and the Menu key or Shift+F10 opens its context menu. Chat tabs are focusable with the keyboard as well.
 
 Use **Maximize** to focus on one stream inside the application window, or **Full screen** to watch it screen-wide. Neither action stops or mutes the other streams; the tiled layout returns unchanged when you restore it. Press Escape to leave full screen, then the maximized view.
 
@@ -107,6 +119,7 @@ The shipped application must run on a clean Windows 10/11 x64 machine with nothi
 - No Python interpreter.
 - No FFmpeg installation.
 - No Visual C++ redistributable.
+- No system Microsoft Edge WebView2 runtime; the pinned fixed-version runtime is bundled for Twitch chat tiles.
 - No entries required in `PATH`.
 
 Everything the application needs is placed next to the executable as a portable folder.
@@ -139,6 +152,8 @@ All of them are pinned in [third_party/versions.json](third_party/versions.json)
 | libmpv | shinchiro build `20261210` | playback through the render API |
 | ffmpeg | shinchiro build `20261210` | single-frame preview capture |
 | yt-dlp | `2026.12.06`, standalone `.exe` | channel status and stream extraction |
+| WebView2 SDK | `1.0.4370.26` (NuGet) | Twitch chat tile headers and `WebView2Loader.dll` |
+| WebView2 runtime | `159.0.4402.70`, Fixed Version x64 | bundled browser runtime for Twitch chat tiles |
 | SQLite | 3.55.0 amalgamation | local channel storage, compiled into the application |
 
 `third_party/versions.json` is the single source of truth for these versions; do not pin them anywhere else.
@@ -151,7 +166,7 @@ Note: Qt 6.12 is the last Qt release line that supports Windows 10.
 # once per machine, elevated: installs MSVC 2022 Build Tools via winget
 pwsh -File tools/setup-machine.ps1
 
-# per checkout: downloads Qt, libmpv, ffmpeg and yt-dlp into third_party/
+# per checkout: downloads Qt, libmpv, ffmpeg, yt-dlp, SQLite and WebView2 into third_party/
 pwsh -File tools/fetch-deps.ps1
 ```
 
@@ -167,6 +182,8 @@ third_party/
   ffmpeg/bin/ffmpeg.exe
   sqlite/                  sqlite3.c, sqlite3.h
   bin/yt-dlp.exe
+  webview2/sdk/            WebView2 headers, WebView2Loader.dll and import library
+  webview2/runtime/        fixed-version msedgewebview2.exe runtime
   cache/                   verified archives and 7zr.exe
   .stamp                   what was installed and when
 ```
@@ -191,13 +208,14 @@ ctest --preset dev-release
 
 The `dev` preset uses the Visual Studio 2022 generator and resolves Qt and libmpv from `third_party/`, so no system Qt or system mpv is used. Use `-Configuration Debug` for a debug build.
 
-The build produces three static libraries, and only the application links all of them:
+The build produces four static libraries, and only the application links all of them:
 
 | Target | Sources | Notes |
 | --- | --- | --- |
-| `streamviewer_core` | `core/`, `database/`, `platforms/`, `services/`, `app/config.cpp`, `app/logging.cpp` | Domain logic, extraction, persistence. No Qt Widgets, no libmpv. |
+| `streamviewer_core` | `core/`, `database/`, `platforms/`, `services/`, `app/config.cpp`, `app/logging.cpp` | Domain logic, extraction, persistence. No Qt Widgets, no libmpv, no WebView2. |
 | `streamviewer_mpv` | `players/mpv/` | The only target that includes `mpv/client.h`. |
-| `streamviewer_ui` | `ui/` | Widgets, layering, panes; depends on both targets above. |
+| `streamviewer_webview` | `webview/` | The only target that includes WebView2 COM and native window hosting; used only for Twitch chat tiles. |
+| `streamviewer_ui` | `ui/` | Widgets, layering, panes; depends on the targets above. |
 
 The split exists so the tests never link libmpv: the pinned libmpv build imports `vulkan-1.dll` at load time, and a headless CI runner has no Vulkan loader.
 
@@ -211,7 +229,7 @@ cmake --build --preset dev-debug
 ctest --preset dev-debug
 ```
 
-Coverage includes URL recognition and channel identity parsing for all three platforms, channel and pane drag payloads, avatar lookup sources, sorting and duplicate detection, quality mapping from yt-dlp formats, split-tree operations, geometry, side-aware drop placement, pane swapping and relocation, settings persistence and legacy configuration migration, SQLite migrations and persistence (including stored avatars), and the `PlayerManager` lifecycle against a fake backend.
+Coverage includes URL recognition and channel identity parsing for all three platforms, channel and pane drag payloads, Twitch chat source URLs and navigation rules, chat tab derivation and selection, avatar lookup sources, sorting and duplicate detection, quality mapping from yt-dlp formats, split-tree operations, geometry, side-aware drop placement, pane swapping and relocation, settings persistence and legacy configuration migration, SQLite migrations and persistence (including stored avatars), and the `PlayerManager` lifecycle against a fake backend.
 
 ## Package
 
@@ -219,7 +237,7 @@ Coverage includes URL recognition and channel identity parsing for all three pla
 pwsh -File tools/package.ps1
 ```
 
-The script copies the executable into `dist/StreamViewer-Release/`, runs `windeployqt --compiler-runtime`, bundles `libmpv-2.dll`, `ffmpeg.exe`, and `yt-dlp.exe`, and copies the required Visual C++ runtime DLLs from the Visual Studio redistributable folder when `windeployqt` cannot locate them. Packaging fails if those DLLs are still missing, because the package would not start on a clean machine.
+The script copies the executable into `dist/StreamViewer-Release/`, runs `windeployqt --compiler-runtime`, bundles `libmpv-2.dll`, `ffmpeg.exe`, `yt-dlp.exe`, `WebView2Loader.dll`, and the fixed-version `WebView2Runtime/` folder, and copies the required Visual C++ runtime DLLs from the Visual Studio redistributable folder when `windeployqt` cannot locate them. Packaging fails if those DLLs are still missing, because the package would not start on a clean machine.
 
 The result must be verified on a clean Windows VM before a milestone is considered done.
 
