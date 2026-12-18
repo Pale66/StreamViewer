@@ -8,6 +8,7 @@
 #include <QString>
 
 class IChannelStore;
+class PlatformRegistry;
 
 // In-memory channel list backed by the persistence layer.
 class ChannelCatalog : public QObject
@@ -19,6 +20,9 @@ public:
 
     bool load(QString* error = nullptr);
 
+    // Rebuilds platform-derived runtime fields from the stored identity.
+    void refreshDerivedData(const PlatformRegistry& registry);
+
     QList<Channel> channels() const { return m_channels; }
     QList<Channel> sortedChannels() const;
 
@@ -29,10 +33,6 @@ public:
     bool remove(qint64 channelId, QString* error = nullptr);
     bool applyStatus(qint64 channelId, bool online, const QDateTime& startedAt,
                      const QDateTime& checkedAt);
-
-    // Drops saved online state at startup so every channel starts offline and
-    // its status is re-probed.
-    bool invalidateStatuses(QString* error = nullptr);
 
 signals:
     void channelsChanged();

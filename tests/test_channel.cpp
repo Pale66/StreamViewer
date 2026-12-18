@@ -1,5 +1,6 @@
 #include "core/channel/channel.h"
 #include "core/channel/channel_catalog.h"
+#include "core/platform/platform_registry.h"
 #include "database/channel_store.h"
 
 #include <QSignalSpy>
@@ -37,7 +38,6 @@ class FakeStore final : public IChannelStore
 public:
     QList<Channel> channels;
     qint64 nextId = 1;
-    int updateStatusCalls = 0;
 
     QList<Channel> load(QString*) override { return channels; }
 
@@ -58,31 +58,6 @@ public:
                        channels.end());
         return true;
     }
-
-    bool updateStatus(qint64 channelId, bool online, const QDateTime& lastChecked, QString*) override
-    {
-        ++updateStatusCalls;
-        for (Channel& channel : channels) {
-            if (channel.id == channelId) {
-                channel.online = online;
-                channel.lastChecked = lastChecked;
-                return true;
-            }
-        }
-        return false;
-    }
-
-    bool clearStatuses(QString*) override
-    {
-        ++clearStatusCalls;
-        for (Channel& channel : channels) {
-            channel.online = false;
-            channel.lastChecked = QDateTime();
-        }
-        return true;
-    }
-
-    int clearStatusCalls = 0;
 };
 
 } // namespace
@@ -97,7 +72,7 @@ private slots:
     void catalogAddsAndRejectsDuplicates();
     void catalogRemovesChannels();
     void catalogAppliesStatus();
-    void catalogInvalidatesStatuses();
+    void catalogDerivesRuntimeFields();
 };
 
 void ChannelTest::sortsOnlineFirstThenName()
@@ -197,7 +172,6 @@ void ChannelTest::catalogAppliesStatus()
 
     QVERIFY(catalog.applyStatus(channelId, true, startedAt, checkedAt));
     QCOMPARE(updatedSpy.count(), 1);
-    QCOMPARE(store.updateStatusCalls, 1);
     QVERIFY(catalog.find(channelId)->online);
     QCOMPARE(catalog.find(channelId)->lastChecked, checkedAt);
     QCOMPARE(catalog.find(channelId)->liveSince, startedAt);
@@ -210,33 +184,40 @@ void ChannelTest::catalogAppliesStatus()
     QVERIFY(!catalog.applyStatus(9999, true, startedAt, checkedAt));
 }
 
-void ChannelTest::catalogInvalidatesStatuses()
+void ChannelTest::catalogDerivesRuntimeFields()
 {
     FakeStore store;
+    Channel twitch = makeChannel(QStringLiteral("Streamer"), QStringLiteral("twitch"),
+                                 QStringLiteral("somestreamer"), false);
+    twitch.id = 1;
+    twitch.canonicalUrl = QStringLiteral("https://www.twitch.tv/somestreamer");
+    Channel youtube = makeChannel(QStringLiteral("Channel"), QStringLiteral("youtube"),
+                                  QStringLiteral("handle:somehandle"), false);
+    youtube.id = 2;
+    youtube.canonicalUrl = QStringLiteral("https://www.youtube.com/@SomeHandle");
+    Channel video = makeChannel(QStringLiteral("Video"), QStringLiteral("youtube"),
+                                QStringLiteral("video:abcdefghijk"), false);
+    video.id = 3;
+    video.canonicalUrl = QStringLiteral("https://www.youtube.com/watch?v=abcdefghijk");
+    store.channels = {twitch, youtube, video};
+
     ChannelCatalog catalog(store);
-    QVERIFY(catalog.add(makeUrl(QStringLiteral("Online"), QStringLiteral("twitch"), QStringLiteral("online"))));
-    QVERIFY(catalog.add(makeUrl(QStringLiteral("Offline"), QStringLiteral("twitch"), QStringLiteral("offline"))));
+    QVERIFY(catalog.load());
 
-    const qint64 onlineId = catalog.channels().first().id;
-    const qint64 offlineId = catalog.channels().last().id;
-    const QDateTime checkedAt = QDateTime::fromString(QStringLiteral("2026-12-11T10:00:00Z"), Qt::ISODate);
-    QVERIFY(catalog.applyStatus(onlineId, true, checkedAt.addSecs(-3600), checkedAt));
-    store.channels[0].lastChecked = checkedAt;
-    store.clearStatusCalls = 0;
+    PlatformRegistry registry;
+    catalog.refreshDerivedData(registry);
 
-    QSignalSpy updatedSpy(&catalog, &ChannelCatalog::channelUpdated);
-    QString error;
-    QVERIFY2(catalog.invalidateStatuses(&error), qPrintable(error));
-    QCOMPARE(store.clearStatusCalls, 1);
-    QCOMPARE(updatedSpy.count(), 0);
-    QVERIFY(!catalog.find(onlineId)->online);
-    QVERIFY(!catalog.find(onlineId)->lastChecked.isValid());
-    QVERIFY(!catalog.find(onlineId)->liveSince.isValid());
-    QVERIFY(!catalog.find(offlineId)->online);
+    const Channel* loadedTwitch = catalog.find(1);
+    QCOMPARE(loadedTwitch->probeUrl, QStringLiteral("https://www.twitch.tv/somestreamer"));
+    QVERIFY(loadedTwitch->thumbnailUrl.contains(QStringLiteral("somestreamer")));
 
-    // Nothing persisted means no extra database write.
-    QVERIFY(catalog.invalidateStatuses(&error));
-    QCOMPARE(store.clearStatusCalls, 1);
+    const Channel* loadedYouTube = catalog.find(2);
+    QCOMPARE(loadedYouTube->probeUrl, QStringLiteral("https://www.youtube.com/@SomeHandle/live"));
+    QVERIFY(loadedYouTube->thumbnailUrl.isEmpty());
+
+    const Channel* loadedVideo = catalog.find(3);
+    QCOMPARE(loadedVideo->probeUrl, QStringLiteral("https://www.youtube.com/watch?v=abcdefghijk"));
+    QVERIFY(loadedVideo->thumbnailUrl.contains(QStringLiteral("abcdefghijk")));
 }
 
 QTEST_GUILESS_MAIN(ChannelTest)

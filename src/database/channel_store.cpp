@@ -70,8 +70,7 @@ QList<Channel> ChannelStore::load(QString* error)
     }
 
     const char* sql =
-        "SELECT id, platform_id, platform_channel_id, canonical_url, display_name, probe_url,"
-        "       thumbnail_url, online, last_checked, added_at"
+        "SELECT id, platform_id, platform_channel_id, canonical_url, display_name, added_at"
         " FROM channels ORDER BY display_name COLLATE NOCASE ASC, platform_id ASC, platform_channel_id ASC;";
 
     sqlite3_stmt* statement = nullptr;
@@ -87,11 +86,7 @@ QList<Channel> ChannelStore::load(QString* error)
         channel.platformChannelId = columnText(statement, 2);
         channel.canonicalUrl = columnText(statement, 3);
         channel.displayName = columnText(statement, 4);
-        channel.probeUrl = columnText(statement, 5);
-        channel.thumbnailUrl = columnText(statement, 6);
-        channel.online = sqlite3_column_int(statement, 7) != 0;
-        channel.lastChecked = parseDateTime(columnText(statement, 8));
-        channel.addedAt = parseDateTime(columnText(statement, 9));
+        channel.addedAt = parseDateTime(columnText(statement, 5));
         channels.append(channel);
     }
 
@@ -111,9 +106,8 @@ bool ChannelStore::add(Channel* channel, QString* error)
     }
 
     const char* sql =
-        "INSERT INTO channels (platform_id, platform_channel_id, canonical_url, display_name,"
-        "                      probe_url, thumbnail_url, online, last_checked, added_at)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?);";
+        "INSERT INTO channels (platform_id, platform_channel_id, canonical_url, display_name, added_at)"
+        " VALUES (?, ?, ?, ?, ?);";
 
     sqlite3_stmt* statement = nullptr;
     if (sqlite3_prepare_v2(m_database.handle(), sql, -1, &statement, nullptr) != SQLITE_OK) {
@@ -126,10 +120,7 @@ bool ChannelStore::add(Channel* channel, QString* error)
     bindText(statement, 2, channel->platformChannelId);
     bindText(statement, 3, channel->canonicalUrl);
     bindText(statement, 4, channel->displayName);
-    bindText(statement, 5, channel->probeUrl);
-    bindText(statement, 6, channel->thumbnailUrl);
-    sqlite3_bind_int(statement, 7, 0);
-    bindDateTime(statement, 8, addedAt);
+    bindDateTime(statement, 5, addedAt);
 
     const int result = sqlite3_step(statement);
     sqlite3_finalize(statement);
@@ -170,56 +161,6 @@ bool ChannelStore::remove(qint64 channelId, QString* error)
 
     if (result != SQLITE_DONE) {
         setError(error, storeError(m_database.handle()));
-        return false;
-    }
-    return true;
-}
-
-bool ChannelStore::updateStatus(qint64 channelId, bool online, const QDateTime& lastChecked, QString* error)
-{
-    if (!m_database.isOpen()) {
-        setError(error, QStringLiteral("The database is not open."));
-        return false;
-    }
-
-    sqlite3_stmt* statement = nullptr;
-    if (sqlite3_prepare_v2(m_database.handle(),
-                           "UPDATE channels SET online = ?, last_checked = ? WHERE id = ?;",
-                           -1,
-                           &statement,
-                           nullptr)
-        != SQLITE_OK) {
-        setError(error, storeError(m_database.handle()));
-        return false;
-    }
-    sqlite3_bind_int(statement, 1, online ? 1 : 0);
-    bindDateTime(statement, 2, lastChecked);
-    sqlite3_bind_int64(statement, 3, channelId);
-
-    const int result = sqlite3_step(statement);
-    sqlite3_finalize(statement);
-
-    if (result != SQLITE_DONE) {
-        setError(error, storeError(m_database.handle()));
-        return false;
-    }
-    return true;
-}
-
-bool ChannelStore::clearStatuses(QString* error)
-{
-    if (!m_database.isOpen()) {
-        setError(error, QStringLiteral("The database is not open."));
-        return false;
-    }
-
-    char* message = nullptr;
-    const int result = sqlite3_exec(m_database.handle(),
-                                    "UPDATE channels SET online = 0, last_checked = NULL;",
-                                    nullptr, nullptr, &message);
-    if (result != SQLITE_OK) {
-        setError(error, message ? QString::fromUtf8(message) : storeError(m_database.handle()));
-        sqlite3_free(message);
         return false;
     }
     return true;

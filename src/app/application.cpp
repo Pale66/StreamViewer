@@ -54,12 +54,9 @@ bool Application::initialize(QString* error)
         return fail(QStringLiteral("Could not load the saved channels:\n%1").arg(databaseError));
     }
 
-    // Persisted online state belongs to the previous session; start every
-    // channel offline and let the status probes rebuild it.
-    QString statusError;
-    if (!m_catalog.invalidateStatuses(&statusError)) {
-        qWarning("Could not invalidate saved channel statuses: %s", qPrintable(statusError));
-    }
+    // Persisted channel rows hold identity and metadata only. Rebuild the
+    // platform-derived routing and thumbnail URLs in memory for this session.
+    m_catalog.refreshDerivedData(m_registry);
 
     // Stored avatars are served from memory so the first paint already shows
     // them; the network refresh starts in the background afterwards.

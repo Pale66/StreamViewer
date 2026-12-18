@@ -20,8 +20,6 @@ Channel sampleChannel()
     channel.platformChannelId = QStringLiteral("streamer");
     channel.canonicalUrl = QStringLiteral("https://www.twitch.tv/streamer");
     channel.displayName = QStringLiteral("Streamer");
-    channel.probeUrl = channel.canonicalUrl;
-    channel.thumbnailUrl = QStringLiteral("https://example/thumb.jpg");
     return channel;
 }
 
@@ -83,9 +81,6 @@ void DatabaseTest::rejectsOperationsWhenClosed()
     QVERIFY(!store.add(&channel, &error));
     QVERIFY(!error.isEmpty());
     QVERIFY(!store.remove(1, &error));
-    QVERIFY(!store.updateStatus(1, true, QDateTime::currentDateTimeUtc(), &error));
-    error.clear();
-    QVERIFY(!store.clearStatuses(&error));
     QVERIFY(!error.isEmpty());
 }
 
@@ -114,21 +109,11 @@ void DatabaseTest::addsLoadsAndRemovesChannels()
     QCOMPARE(restored.platformChannelId, QStringLiteral("streamer"));
     QCOMPARE(restored.canonicalUrl, channel.canonicalUrl);
     QCOMPARE(restored.displayName, channel.displayName);
-    QCOMPARE(restored.thumbnailUrl, channel.thumbnailUrl);
+    // Derived and status fields are runtime-only and never round-trip.
+    QVERIFY(restored.probeUrl.isEmpty());
+    QVERIFY(restored.thumbnailUrl.isEmpty());
+    QVERIFY(!restored.online);
     QVERIFY(!restored.lastChecked.isValid());
-
-    const QDateTime checkedAt = QDateTime::fromString(QStringLiteral("2026-12-11T09:30:00Z"), Qt::ISODate);
-    QVERIFY2(store.updateStatus(channel.id, true, checkedAt, &error), qPrintable(error));
-    loaded = store.load(&error);
-    QCOMPARE(loaded.size(), 1);
-    QVERIFY(loaded.first().online);
-    QCOMPARE(loaded.first().lastChecked, checkedAt);
-
-    QVERIFY2(store.clearStatuses(&error), qPrintable(error));
-    loaded = store.load(&error);
-    QCOMPARE(loaded.size(), 1);
-    QVERIFY(!loaded.first().online);
-    QVERIFY(!loaded.first().lastChecked.isValid());
 
     QVERIFY2(store.remove(channel.id, &error), qPrintable(error));
     QVERIFY(store.load(&error).isEmpty());

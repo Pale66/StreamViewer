@@ -1,9 +1,9 @@
 #include "core/channel/channel_catalog.h"
 
+#include "core/platform/platform_registry.h"
 #include "database/channel_store.h"
 
 #include <QDateTime>
-#include <QLoggingCategory>
 
 #include <algorithm>
 
@@ -18,6 +18,33 @@ bool ChannelCatalog::load(QString* error)
     m_channels = m_store.load(error);
     emit channelsChanged();
     return error == nullptr || error->isEmpty();
+}
+
+void ChannelCatalog::refreshDerivedData(const PlatformRegistry& registry)
+{
+    for (Channel& channel : m_channels) {
+        channel.probeUrl = channel.canonicalUrl;
+        channel.thumbnailUrl.clear();
+
+        const IPlatformAdapter* adapter = registry.adapterForId(channel.platformId);
+        if (!adapter) {
+            continue;
+        }
+
+        const std::optional<ChannelUrl> parsed = adapter->parse(channel.canonicalUrl);
+        if (parsed && parsed->platformId.compare(channel.platformId, Qt::CaseInsensitive) == 0
+            && parsed->platformChannelId == channel.platformChannelId
+            && !parsed->probeUrl.isEmpty()) {
+            channel.probeUrl = parsed->probeUrl;
+        }
+
+        const QString thumbnail = adapter->thumbnailUrl(channel.platformChannelId);
+        if (!thumbnail.isEmpty()) {
+            channel.thumbnailUrl = thumbnail;
+        }
+    }
+
+    emit channelsChanged();
 }
 
 QList<Channel> ChannelCatalog::sortedChannels() const
@@ -104,26 +131,6 @@ bool ChannelCatalog::remove(qint64 channelId, QString* error)
     return true;
 }
 
-bool ChannelCatalog::invalidateStatuses(QString* error)
-{
-    bool hadSavedStatus = false;
-    for (Channel& channel : m_channels) {
-        if (channel.online || channel.lastChecked.isValid()) {
-            hadSavedStatus = true;
-        }
-        channel.online = false;
-        channel.lastChecked = QDateTime();
-        channel.liveSince = QDateTime();
-    }
-
-    if (hadSavedStatus && !m_store.clearStatuses(error)) {
-        return false;
-    }
-
-    emit channelsChanged();
-    return true;
-}
-
 bool ChannelCatalog::applyStatus(qint64 channelId, bool online, const QDateTime& startedAt,
                                  const QDateTime& checkedAt)
 {
@@ -134,13 +141,6 @@ bool ChannelCatalog::applyStatus(qint64 channelId, bool online, const QDateTime&
         channel.online = online;
         channel.lastChecked = checkedAt;
         channel.liveSince = online ? startedAt : QDateTime();
-
-        QString storeErrorText;
-        if (!m_store.updateStatus(channelId, online, checkedAt, &storeErrorText)) {
-            qWarning("Could not persist status for channel %lld: %s",
-                     static_cast<long long>(channelId),
-                     qPrintable(storeErrorText));
-        }
 
         emit channelUpdated(channelId);
         return true;

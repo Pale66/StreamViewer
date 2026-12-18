@@ -19,9 +19,6 @@ public:
     virtual QList<Channel> load(QString* error = nullptr) = 0;
     virtual bool add(Channel* channel, QString* error = nullptr) = 0;
     virtual bool remove(qint64 channelId, QString* error = nullptr) = 0;
-    virtual bool updateStatus(qint64 channelId, bool online, const QDateTime& lastChecked,
-                              QString* error = nullptr) = 0;
-    virtual bool clearStatuses(QString* error = nullptr) = 0;
 };
 
 class ChannelStore final : public IChannelStore
@@ -32,9 +29,6 @@ public:
     QList<Channel> load(QString* error = nullptr) override;
     bool add(Channel* channel, QString* error = nullptr) override;
     bool remove(qint64 channelId, QString* error = nullptr) override;
-    bool updateStatus(qint64 channelId, bool online, const QDateTime& lastChecked,
-                      QString* error = nullptr) override;
-    bool clearStatuses(QString* error = nullptr) override;
 
 private:
     Database& m_database;

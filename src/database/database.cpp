@@ -222,5 +222,25 @@ bool Database::migrate(QString* error)
         }
     }
 
+    if (version < 4) {
+        if (!exec(m_db, "BEGIN IMMEDIATE;", error)) {
+            return false;
+        }
+
+        // Online state, check timestamps, and derived platform URLs are runtime
+        // data. Keep only the channel identity and user-facing metadata.
+        const bool migrated =
+            exec(m_db, "ALTER TABLE channels DROP COLUMN probe_url;", error)
+            && exec(m_db, "ALTER TABLE channels DROP COLUMN thumbnail_url;", error)
+            && exec(m_db, "ALTER TABLE channels DROP COLUMN online;", error)
+            && exec(m_db, "ALTER TABLE channels DROP COLUMN last_checked;", error)
+            && exec(m_db, "PRAGMA user_version=4;", error)
+            && exec(m_db, "COMMIT;", error);
+        if (!migrated) {
+            exec(m_db, "ROLLBACK;", nullptr);
+            return false;
+        }
+    }
+
     return true;
 }
