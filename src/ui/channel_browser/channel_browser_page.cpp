@@ -3,6 +3,7 @@
 #include "core/channel/channel_catalog.h"
 #include "core/platform/platform_registry.h"
 #include "ui/channel_browser/channel_tile.h"
+#include "ui/channel_browser/new_chat_button.h"
 
 #include <QClipboard>
 #include <QEvent>
@@ -121,6 +122,10 @@ ChannelBrowserPage::ChannelBrowserPage(const PlatformRegistry& registry, Channel
         m_compactAddButton->hide();
         m_rootLayout->addWidget(m_compactAddButton, 0, Qt::AlignHCenter);
         connect(m_compactAddButton, &QToolButton::clicked, this, &ChannelBrowserPage::promptForUrl);
+
+        m_newChatButton = new NewChatButton(this);
+        m_rootLayout->addWidget(m_newChatButton, 0, Qt::AlignHCenter);
+        connect(m_newChatButton, &NewChatButton::clicked, this, &ChannelBrowserPage::newChatRequested);
     }
 
     m_notice = new QLabel(this);

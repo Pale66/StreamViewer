@@ -1,18 +1,23 @@
 #include "ui/multiview/multiview_page.h"
 
+#include "core/platform/platform_registry.h"
 #include "core/player/player_manager.h"
 #include "core/player/player_session.h"
+#include "ui/multiview/chat_tile.h"
 #include "ui/multiview/layout_view.h"
 #include "ui/multiview/pane.h"
 #include "ui/multiview/pane_widget.h"
+#include "webview/webview2_runtime.h"
 
 #include <QVBoxLayout>
 
 #include <utility>
 
-MultiViewPage::MultiViewPage(PlayerManager& manager, QWidget* parent)
+MultiViewPage::MultiViewPage(PlayerManager& manager, const PlatformRegistry& registry, QWidget* parent)
     : QWidget(parent)
     , m_manager(manager)
+    , m_registry(registry)
+    , m_chatRuntime(std::make_unique<WebView2Runtime>())
 {
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -40,7 +45,14 @@ MultiViewPage::MultiViewPage(PlayerManager& manager, QWidget* parent)
     });
     connect(m_layout, &LayoutView::channelDropRequested, this,
             &MultiViewPage::channelDropRequested);
+    connect(m_layout, &LayoutView::newChatDropRequested, this,
+            [this](const QString& targetPaneId, LayoutTree::Side side) {
+                createChatTileAt(targetPaneId, side);
+            });
 
+    connect(&m_manager, &PlayerManager::sessionCreated, this, [this](const QString&) {
+        refreshChatTabs();
+    });
     connect(&m_manager, &PlayerManager::sessionStateChanged, this, &MultiViewPage::refreshPane);
     connect(&m_manager, &PlayerManager::sessionStreamChanged, this, &MultiViewPage::refreshPane);
     connect(&m_manager, &PlayerManager::sessionActivated, this, [this](const QString& sessionId) {
@@ -71,16 +83,16 @@ QString MultiViewPage::openChannel(const Channel& channel)
     return result.sessionId;
 }
 
-QString MultiViewPage::openChannelAt(const Channel& channel, const QString& targetSessionId,
+QString MultiViewPage::openChannelAt(const Channel& channel, const QString& targetPaneId,
                                      LayoutTree::Side side)
 {
-    if (m_closing || !m_layout || !m_layout->canInsertAt(targetSessionId)) {
+    if (m_closing || !m_layout || !m_layout->canInsertAt(targetPaneId)) {
         return {};
     }
 
     const OpenSessionResult result = m_manager.openChannel(channel);
     if (result.created) {
-        addPaneForSessionAt(result.sessionId, targetSessionId, side);
+        addPaneForSessionAt(result.sessionId, targetPaneId, side);
     } else if (!m_closing) {
         if (m_focusMode != FocusMode::None) {
             setFocusMode(FocusMode::None, QString());
@@ -90,6 +102,53 @@ QString MultiViewPage::openChannelAt(const Channel& channel, const QString& targ
     return result.sessionId;
 }
 
+QString MultiViewPage::createChatTile()
+{
+    if (m_closing || !m_layout) {
+        return {};
+    }
+
+    // A newly created tile is meant to be seen: leave a focused view first.
+    if (m_focusMode != FocusMode::None) {
+        setFocusMode(FocusMode::None, QString());
+    }
+
+    const QString paneId = nextChatPaneId();
+    ChatTile* pane = createChatPane(paneId);
+    if (m_layout->addPane(paneId, pane)) {
+        m_panes.insert(paneId, pane);
+        return paneId;
+    }
+    delete pane;
+    return {};
+}
+
+QString MultiViewPage::createChatTileAt(const QString& targetPaneId, LayoutTree::Side side)
+{
+    if (m_closing || !m_layout || !m_layout->canInsertAt(targetPaneId)) {
+        return {};
+    }
+
+    // A successful drop leaves a focused view so the new split is visible.
+    if (m_focusMode != FocusMode::None) {
+        setFocusMode(FocusMode::None, QString());
+    }
+
+    const QString paneId = nextChatPaneId();
+    ChatTile* pane = createChatPane(paneId);
+    bool placed = m_layout->addPaneAt(paneId, pane, targetPaneId, side);
+    if (!placed) {
+        // The target disappeared between validation and insertion.
+        placed = m_layout->addPane(paneId, pane);
+    }
+    if (placed) {
+        m_panes.insert(paneId, pane);
+        return paneId;
+    }
+    delete pane;
+    return {};
+}
+
 void MultiViewPage::closeAll()
 {
     m_closing = true;
@@ -97,28 +156,93 @@ void MultiViewPage::closeAll()
         emit fullscreenRequested(false);
     }
     m_focusMode = FocusMode::None;
-    m_focusSession.clear();
+    m_focusPane.clear();
     m_panes.clear();
     if (m_layout) {
         m_layout->setFocusedPane(QString());
         m_layout->clearPanes();
     }
+    if (m_chatRuntime) {
+        m_chatRuntime->shutdown();
+    }
 }
 
-PaneWidget* MultiViewPage::createPane(const QString& sessionId)
+void MultiViewPage::wirePane(Pane* pane)
 {
-    auto* pane = new PaneWidget(sessionId, m_manager, m_layout);
     connect(pane, &Pane::activated, this, [this](const QString& id) {
         m_layout->setActivePane(id);
         m_manager.activate(id);
     });
     connect(pane, &Pane::closeRequested, this, [this](const QString& id) {
-        m_manager.closeSession(id);
+        if (m_manager.session(id)) {
+            m_manager.closeSession(id);
+        } else {
+            removeChatTile(id);
+        }
     });
     connect(pane, &Pane::maximizeRequested, this, &MultiViewPage::toggleMaximize);
     connect(pane, &Pane::fullscreenRequested, this, &MultiViewPage::toggleFullscreen);
     pane->setDragEnabled(m_focusMode == FocusMode::None);
+}
+
+PaneWidget* MultiViewPage::createPane(const QString& sessionId)
+{
+    auto* pane = new PaneWidget(sessionId, m_manager, m_layout);
+    wirePane(pane);
     return pane;
+}
+
+ChatTile* MultiViewPage::createChatPane(const QString& paneId)
+{
+    auto* pane = new ChatTile(paneId, *m_chatRuntime, m_registry, currentChatTabs(), m_layout);
+    wirePane(pane);
+    return pane;
+}
+
+void MultiViewPage::removeChatTile(const QString& paneId)
+{
+    if (m_closing) {
+        return;
+    }
+
+    const bool removedFocused = m_focusPane == paneId;
+    m_panes.remove(paneId);
+    if (m_layout) {
+        m_layout->removePane(paneId);
+    }
+    if (removedFocused) {
+        setFocusMode(FocusMode::None, QString());
+    }
+}
+
+QList<chat_tabs::ChatTab> MultiViewPage::currentChatTabs() const
+{
+    QList<const PlayerSession*> sessions;
+    const QStringList sessionIds = m_manager.sessionIds();
+    for (const QString& sessionId : sessionIds) {
+        if (const PlayerSession* session = m_manager.session(sessionId)) {
+            sessions.append(session);
+        }
+    }
+    return chat_tabs::buildTabs(sessions, m_registry);
+}
+
+void MultiViewPage::refreshChatTabs()
+{
+    if (m_closing) {
+        return;
+    }
+    const QList<chat_tabs::ChatTab> tabs = currentChatTabs();
+    for (Pane* pane : std::as_const(m_panes)) {
+        if (auto* chat = dynamic_cast<ChatTile*>(pane)) {
+            chat->setTabs(tabs);
+        }
+    }
+}
+
+QString MultiViewPage::nextChatPaneId()
+{
+    return QStringLiteral("chat_%1").arg(m_nextChatNumber++);
 }
 
 void MultiViewPage::addPaneForSession(const QString& sessionId)
@@ -140,7 +264,7 @@ void MultiViewPage::addPaneForSession(const QString& sessionId)
     }
 }
 
-void MultiViewPage::addPaneForSessionAt(const QString& sessionId, const QString& targetSessionId,
+void MultiViewPage::addPaneForSessionAt(const QString& sessionId, const QString& targetPaneId,
                                         LayoutTree::Side side)
 {
     if (m_panes.contains(sessionId) || m_closing) {
@@ -153,7 +277,7 @@ void MultiViewPage::addPaneForSessionAt(const QString& sessionId, const QString&
     }
 
     PaneWidget* pane = createPane(sessionId);
-    bool placed = m_layout->addPaneAt(sessionId, pane, targetSessionId, side);
+    bool placed = m_layout->addPaneAt(sessionId, pane, targetPaneId, side);
     if (!placed) {
         // The target disappeared between validation and insertion. Fall back
         // to the normal placement rather than leaving the session without a pane.
@@ -172,7 +296,7 @@ void MultiViewPage::onSessionRemoved(const QString& sessionId)
         return;
     }
 
-    const bool removedFocused = m_focusSession == sessionId;
+    const bool removedFocused = m_focusPane == sessionId;
     m_panes.remove(sessionId);
     if (m_layout) {
         m_layout->removePane(sessionId);
@@ -180,6 +304,7 @@ void MultiViewPage::onSessionRemoved(const QString& sessionId)
     if (removedFocused) {
         setFocusMode(FocusMode::None, QString());
     }
+    refreshChatTabs();
 }
 
 bool MultiViewPage::exitFocusMode()
@@ -191,53 +316,53 @@ bool MultiViewPage::exitFocusMode()
     return true;
 }
 
-void MultiViewPage::toggleMaximize(const QString& sessionId)
+void MultiViewPage::toggleMaximize(const QString& paneId)
 {
-    if (!m_panes.contains(sessionId)) {
+    if (!m_panes.contains(paneId)) {
         return;
     }
-    if (m_focusMode == FocusMode::Maximized && m_focusSession == sessionId) {
+    if (m_focusMode == FocusMode::Maximized && m_focusPane == paneId) {
         setFocusMode(FocusMode::None, QString());
     } else {
-        setFocusMode(FocusMode::Maximized, sessionId);
+        setFocusMode(FocusMode::Maximized, paneId);
     }
 }
 
-void MultiViewPage::toggleFullscreen(const QString& sessionId)
+void MultiViewPage::toggleFullscreen(const QString& paneId)
 {
-    if (!m_panes.contains(sessionId)) {
+    if (!m_panes.contains(paneId)) {
         return;
     }
-    if (m_focusMode == FocusMode::Fullscreen && m_focusSession == sessionId) {
+    if (m_focusMode == FocusMode::Fullscreen && m_focusPane == paneId) {
         setFocusMode(FocusMode::None, QString());
     } else {
-        setFocusMode(FocusMode::Fullscreen, sessionId);
+        setFocusMode(FocusMode::Fullscreen, paneId);
     }
 }
 
-void MultiViewPage::setFocusMode(FocusMode mode, const QString& sessionId)
+void MultiViewPage::setFocusMode(FocusMode mode, const QString& paneId)
 {
-    if (mode != FocusMode::None && !m_panes.contains(sessionId)) {
+    if (mode != FocusMode::None && !m_panes.contains(paneId)) {
         return;
     }
 
     const FocusMode previousMode = m_focusMode;
-    const QString previousSession = m_focusSession;
+    const QString previousPane = m_focusPane;
 
     if (previousMode == FocusMode::Fullscreen && mode != FocusMode::Fullscreen) {
         emit fullscreenRequested(false);
     }
 
     m_focusMode = mode;
-    m_focusSession = mode == FocusMode::None ? QString() : sessionId;
+    m_focusPane = mode == FocusMode::None ? QString() : paneId;
 
-    if (Pane* previous = m_panes.value(previousSession)) {
-        if (previousSession != m_focusSession || previousMode != m_focusMode) {
+    if (Pane* previous = m_panes.value(previousPane)) {
+        if (previousPane != m_focusPane || previousMode != m_focusMode) {
             previous->setFocusState(false, false);
         }
     }
 
-    m_layout->setFocusedPane(m_focusSession);
+    m_layout->setFocusedPane(m_focusPane);
 
     // Existing-pane dragging only makes sense in the tiled workspace. Sidebar
     // channel drops are still handled by LayoutView while maximized.
@@ -247,10 +372,10 @@ void MultiViewPage::setFocusMode(FocusMode mode, const QString& sessionId)
         }
     }
 
-    if (Pane* pane = m_panes.value(m_focusSession)) {
+    if (Pane* pane = m_panes.value(m_focusPane)) {
         pane->setFocusState(mode == FocusMode::Maximized, mode == FocusMode::Fullscreen);
-        m_layout->setActivePane(m_focusSession);
-        m_manager.activate(m_focusSession);
+        m_layout->setActivePane(m_focusPane);
+        m_manager.activate(m_focusPane);
     }
 
     if (mode == FocusMode::Fullscreen && previousMode != FocusMode::Fullscreen) {

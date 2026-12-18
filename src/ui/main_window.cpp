@@ -95,7 +95,7 @@ void MainWindow::buildUi(const Config& config)
     m_stack = new QStackedWidget(central);
     m_browser = new ChannelBrowserPage(m_registry, m_catalog, config.ui.columns,
                                        ChannelBrowserPage::Mode::FullPage, m_stack);
-    m_multiView = new MultiViewPage(m_playerManager, m_stack);
+    m_multiView = new MultiViewPage(m_playerManager, m_registry, m_stack);
     m_settingsPage = new SettingsPage(m_settingsStore, config, m_stack);
     m_stack->addWidget(m_browser);
     m_stack->addWidget(m_multiView);
@@ -161,6 +161,12 @@ void MainWindow::buildUi(const Config& config)
         connect(page, &ChannelBrowserPage::channelRemoveRequested, this, &MainWindow::removeChannel);
     }
     connect(m_sidebar, &ChannelBrowserPage::expandRequested, this, &MainWindow::showFullBrowser);
+    connect(m_sidebar, &ChannelBrowserPage::newChatRequested, this, [this]() {
+        m_multiView->createChatTile();
+        if (m_stack->currentWidget() != m_multiView) {
+            showPlayerPage();
+        }
+    });
     connect(m_multiView, &MultiViewPage::fullscreenRequested, this, &MainWindow::setFullScreenMode);
     connect(m_multiView, &MultiViewPage::channelDropRequested, this,
             [this](qint64 channelId, const QString& targetSessionId, LayoutTree::Side side) {

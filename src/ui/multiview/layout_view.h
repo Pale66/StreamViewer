@@ -58,6 +58,8 @@ signals:
     // Emitted after a valid sidebar channel is dropped on a pane. The receiver
     // creates or focuses the session and then inserts the pane at the side.
     void channelDropRequested(qint64 channelId, const QString& targetPaneId, LayoutTree::Side side);
+    // Emitted after the sidebar's New chat button is dropped on a pane.
+    void newChatDropRequested(const QString& targetPaneId, LayoutTree::Side side);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -75,6 +77,7 @@ private:
     enum class DropKind {
         None,
         Channel,
+        NewChat,
         Pane,
     };
 
@@ -82,8 +85,11 @@ private:
     void updateCursor(const QPoint& position);
     const LayoutTree::SplitLine* hitTest(const QPoint& position) const;
     bool decodeDropChannel(const QMimeData* mimeData, qint64* channelId) const;
+    bool decodeDropNewChat(const QMimeData* mimeData) const;
     bool decodeDropPane(const QMimeData* mimeData, QString* paneId) const;
+    bool updateSideDropPreview(DropKind kind, qint64 channelId, const QPointF& position);
     bool updateChannelDropPreview(qint64 channelId, const QPointF& position);
+    bool updateNewChatDropPreview(const QPointF& position);
     bool updatePaneDropPreview(const QString& sourcePaneId, const QPointF& position);
     void clearDropPreview();
     void setDropOverlayActive(bool active);

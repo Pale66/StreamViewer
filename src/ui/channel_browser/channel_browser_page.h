@@ -8,6 +8,7 @@
 
 class ChannelCatalog;
 class ChannelTile;
+class NewChatButton;
 class PlatformRegistry;
 class QGridLayout;
 class QHideEvent;
@@ -46,6 +47,8 @@ signals:
     void channelAddRequested(qint64 channelId);
     void channelRemoveRequested(qint64 channelId);
     void channelCopyUrlRequested(qint64 channelId);
+    // Emitted by the sidebar-only New chat button.
+    void newChatRequested();
 
     // Emitted by the sidebar-only expand button.
     void expandRequested();
@@ -75,6 +78,7 @@ private:
     QVBoxLayout* m_rootLayout = nullptr;
     QWidget* m_addRow = nullptr;
     QToolButton* m_compactAddButton = nullptr;
+    NewChatButton* m_newChatButton = nullptr;
     QLineEdit* m_urlInput = nullptr;
     QLabel* m_notice = nullptr;
     QScrollArea* m_scrollArea = nullptr;

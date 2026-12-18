@@ -1,6 +1,7 @@
 #include "ui/multiview/layout_view.h"
 
 #include "core/channel/channel_drag.h"
+#include "core/chat/chat_drag.h"
 #include "core/layout/pane_drag.h"
 #include "ui/multiview/pane.h"
 
@@ -438,6 +439,14 @@ bool LayoutView::decodeDropChannel(const QMimeData* mimeData, qint64* channelId)
     return true;
 }
 
+bool LayoutView::decodeDropNewChat(const QMimeData* mimeData) const
+{
+    if (!mimeData || !mimeData->hasFormat(new_chat_drag::kMimeType)) {
+        return false;
+    }
+    return new_chat_drag::decodeNewChat(mimeData->data(new_chat_drag::kMimeType));
+}
+
 bool LayoutView::decodeDropPane(const QMimeData* mimeData, QString* paneId) const
 {
     if (!mimeData || !mimeData->hasFormat(pane_drag::kMimeType)) {
@@ -454,7 +463,7 @@ bool LayoutView::decodeDropPane(const QMimeData* mimeData, QString* paneId) cons
     return true;
 }
 
-bool LayoutView::updateChannelDropPreview(qint64 channelId, const QPointF& position)
+bool LayoutView::updateSideDropPreview(DropKind kind, qint64 channelId, const QPointF& position)
 {
     if (m_tree.isEmpty()) {
         clearDropPreview();
@@ -501,7 +510,7 @@ bool LayoutView::updateChannelDropPreview(qint64 channelId, const QPointF& posit
         return false;
     }
 
-    m_dropKind = DropKind::Channel;
+    m_dropKind = kind;
     m_dropSourcePane.clear();
     m_dropTargetPane = target;
     m_dropSide = side;
@@ -509,7 +518,8 @@ bool LayoutView::updateChannelDropPreview(qint64 channelId, const QPointF& posit
 
     // An already-open channel still accepts the drop (to focus its pane) but
     // must not suggest that a new split will be created.
-    if (m_channelInsertValidator && !m_channelInsertValidator(channelId)) {
+    if (kind == DropKind::Channel && m_channelInsertValidator
+        && !m_channelInsertValidator(channelId)) {
         m_dropIndicator->hide();
         setDropOverlayActive(false);
         return true;
@@ -527,6 +537,16 @@ bool LayoutView::updateChannelDropPreview(qint64 channelId, const QPointF& posit
     m_dropIndicator->show();
     m_dropIndicator->raise();
     return true;
+}
+
+bool LayoutView::updateChannelDropPreview(qint64 channelId, const QPointF& position)
+{
+    return updateSideDropPreview(DropKind::Channel, channelId, position);
+}
+
+bool LayoutView::updateNewChatDropPreview(const QPointF& position)
+{
+    return updateSideDropPreview(DropKind::NewChat, 0, position);
 }
 
 bool LayoutView::updatePaneDropPreview(const QString& sourcePaneId, const QPointF& position)
@@ -638,6 +658,17 @@ void LayoutView::dragEnterEvent(QDragEnterEvent* event)
         return;
     }
 
+    if (decodeDropNewChat(event->mimeData())) {
+        if (m_tree.isEmpty()) {
+            clearDropPreview();
+            event->ignore();
+            return;
+        }
+        updateNewChatDropPreview(event->position());
+        event->acceptProposedAction();
+        return;
+    }
+
     QString sourcePaneId;
     if (decodeDropPane(event->mimeData(), &sourcePaneId)) {
         if (!m_focusedPane.isEmpty() || !m_tree.contains(sourcePaneId)
@@ -662,6 +693,16 @@ void LayoutView::dragMoveEvent(QDragMoveEvent* event)
     qint64 channelId = 0;
     if (decodeDropChannel(event->mimeData(), &channelId)) {
         if (!updateChannelDropPreview(channelId, event->position())) {
+            clearDropPreview();
+            event->ignore();
+            return;
+        }
+        event->acceptProposedAction();
+        return;
+    }
+
+    if (decodeDropNewChat(event->mimeData())) {
+        if (!updateNewChatDropPreview(event->position())) {
             clearDropPreview();
             event->ignore();
             return;
@@ -710,6 +751,24 @@ void LayoutView::dropEvent(QDropEvent* event)
         event->setDropAction(Qt::CopyAction);
         event->accept();
         emit channelDropRequested(channelId, targetPaneId, side);
+        return;
+    }
+
+    if (decodeDropNewChat(event->mimeData())) {
+        if (!updateNewChatDropPreview(event->position())
+            || m_dropKind != DropKind::NewChat || m_dropTargetPane.isEmpty() || !m_dropSide) {
+            clearDropPreview();
+            event->ignore();
+            return;
+        }
+
+        const QString targetPaneId = m_dropTargetPane;
+        const LayoutTree::Side side = *m_dropSide;
+        clearDropPreview();
+
+        event->setDropAction(Qt::CopyAction);
+        event->accept();
+        emit newChatDropRequested(targetPaneId, side);
         return;
     }
 

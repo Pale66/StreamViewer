@@ -1,15 +1,21 @@
 #pragma once
 
 #include "core/channel/channel.h"
+#include "core/chat/chat_tabs.h"
 #include "core/layout/layout_tree.h"
 
 #include <QHash>
 #include <QWidget>
 
+#include <memory>
+
+class ChatTile;
 class PlayerManager;
+class PlatformRegistry;
 class LayoutView;
 class Pane;
 class PaneWidget;
+class WebView2Runtime;
 
 // The multi-view page. Keeps panes alive independently of page visibility and
 // owns the layout container.
@@ -18,14 +24,17 @@ class MultiViewPage final : public QWidget
     Q_OBJECT
 
 public:
-    explicit MultiViewPage(PlayerManager& manager, QWidget* parent = nullptr);
+    MultiViewPage(PlayerManager& manager, const PlatformRegistry& registry, QWidget* parent = nullptr);
     ~MultiViewPage() override;
 
     QString openChannel(const Channel& channel);
     // Opens a channel and, when it is new, inserts its pane on the requested
     // side of an existing pane. An already-open channel is focused instead.
     // Returns an empty id when the target pane cannot accept the drop.
-    QString openChannelAt(const Channel& channel, const QString& targetSessionId, LayoutTree::Side side);
+    QString openChannelAt(const Channel& channel, const QString& targetPaneId, LayoutTree::Side side);
+    // Creates a new session-only chat tile and returns its pane id.
+    QString createChatTile();
+    QString createChatTileAt(const QString& targetPaneId, LayoutTree::Side side);
     void closeAll();
 
     // Leaves full screen first, then the in-window maximized mode. Returns true
@@ -37,7 +46,7 @@ signals:
     void fullscreenRequested(bool fullscreen);
     // A sidebar channel was dropped on a visible pane. MainWindow resolves the
     // channel id and calls openChannelAt().
-    void channelDropRequested(qint64 channelId, const QString& targetSessionId, LayoutTree::Side side);
+    void channelDropRequested(qint64 channelId, const QString& targetPaneId, LayoutTree::Side side);
 
 private:
     enum class FocusMode {
@@ -47,19 +56,28 @@ private:
     };
 
     void addPaneForSession(const QString& sessionId);
-    void addPaneForSessionAt(const QString& sessionId, const QString& targetSessionId,
+    void addPaneForSessionAt(const QString& sessionId, const QString& targetPaneId,
                              LayoutTree::Side side);
     PaneWidget* createPane(const QString& sessionId);
+    ChatTile* createChatPane(const QString& paneId);
+    void wirePane(Pane* pane);
+    void removeChatTile(const QString& paneId);
     void onSessionRemoved(const QString& sessionId);
     void refreshPane(const QString& sessionId);
-    void toggleMaximize(const QString& sessionId);
-    void toggleFullscreen(const QString& sessionId);
-    void setFocusMode(FocusMode mode, const QString& sessionId);
+    void refreshChatTabs();
+    QList<chat_tabs::ChatTab> currentChatTabs() const;
+    QString nextChatPaneId();
+    void toggleMaximize(const QString& paneId);
+    void toggleFullscreen(const QString& paneId);
+    void setFocusMode(FocusMode mode, const QString& paneId);
 
     PlayerManager& m_manager;
+    const PlatformRegistry& m_registry;
     LayoutView* m_layout = nullptr;
+    std::unique_ptr<WebView2Runtime> m_chatRuntime;
     QHash<QString, Pane*> m_panes;
     FocusMode m_focusMode = FocusMode::None;
-    QString m_focusSession;
+    QString m_focusPane;
+    int m_nextChatNumber = 1;
     bool m_closing = false;
 };
