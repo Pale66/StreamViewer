@@ -34,6 +34,9 @@ protected:
     void showEvent(QShowEvent* event) override;
     void hideEvent(QHideEvent* event) override;
 
+signals:
+    void refreshAvatarsRequested();
+
 private:
     void populate(const Config& config);
     Config collect() const;

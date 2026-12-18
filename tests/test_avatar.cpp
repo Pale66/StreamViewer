@@ -193,6 +193,7 @@ class AvatarServiceTest : public QObject
 
 private slots:
     void loadsStoredAvatarWithoutNetwork();
+    void manualRefreshRefetchesStoredAvatar();
     void fetchesAvatarForOnlineChannel();
     void fallsBackToTheNextLookup();
     void reportsUnavailableWhenNoSourceExists();
@@ -228,6 +229,37 @@ void AvatarServiceTest::loadsStoredAvatarWithoutNetwork()
     service.setChannels({makeChannel(7, false)});
     QCOMPARE(ready.count(), 1);
     QVERIFY(server.hits.isEmpty());
+}
+
+void AvatarServiceTest::manualRefreshRefetchesStoredAvatar()
+{
+    TestServer server;
+    TestAdapter* adapter = nullptr;
+    const auto registry = makeRegistry(&adapter);
+    adapter->source.urls = {server.baseUrl() + QStringLiteral("/api")};
+    adapter->source.jsonFirst = true;
+
+    QImage image(8, 8, QImage::Format_ARGB32);
+    image.fill(Qt::blue);
+    FakeAvatarStore store;
+    store.avatars.append({9, image, QStringLiteral("https://example.test/old.webp"),
+                          QDateTime::currentDateTimeUtc()});
+
+    QNetworkAccessManager network;
+    AvatarService service(store, *registry, network, 24);
+    QSignalSpy ready(&service, &AvatarService::avatarReady);
+
+    service.load();
+    service.setChannels({makeChannel(9, false)});
+    QCOMPARE(ready.count(), 1);
+    QVERIFY(server.hits.isEmpty());
+
+    service.refreshAll();
+
+    QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 2, 8000);
+    QCOMPARE(server.hits.count(QStringLiteral("/api")), 1);
+    QCOMPARE(server.hits.count(QStringLiteral("/image.webp")), 1);
+    QCOMPARE(store.avatars.first().sourceUrl, server.baseUrl() + QStringLiteral("/image.webp"));
 }
 
 void AvatarServiceTest::fetchesAvatarForOnlineChannel()

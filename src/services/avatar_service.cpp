@@ -148,6 +148,31 @@ void AvatarService::setChannels(const QList<Channel>& channels)
     tick();
 }
 
+void AvatarService::refreshAll()
+{
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    bool anyIdle = false;
+    for (Entry& entry : m_entries) {
+        if (entry.stage != Stage::Idle) {
+            continue;
+        }
+        entry.lookupIndex = 0;
+        entry.failures = 0;
+        entry.nextDue = now;
+        anyIdle = true;
+    }
+
+    if (m_entries.isEmpty()) {
+        return;
+    }
+    if (!m_timer->isActive()) {
+        m_timer->start();
+    }
+    if (anyIdle) {
+        tick();
+    }
+}
+
 void AvatarService::tick()
 {
     const QDateTime now = QDateTime::currentDateTimeUtc();

@@ -208,6 +208,8 @@ void MainWindow::wireServices()
         m_browser->setAvatarUnavailable(channelId);
         m_sidebar->setAvatarUnavailable(channelId);
     });
+    connect(m_settingsPage, &SettingsPage::refreshAvatarsRequested, this,
+            [this]() { m_avatarService.refreshAll(); });
 
     connect(&m_playerManager, &PlayerManager::sessionError, this,
             [this](const QString&, const QString& message) {

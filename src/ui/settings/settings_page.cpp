@@ -100,6 +100,10 @@ SettingsPage::SettingsPage(SettingsStore& settingsStore, const Config& initialCo
         " border-radius: 4px; padding: 5px 12px; }"
         "QPushButton#logToolbarButton:hover { border-color: #3d7eff; }"
         "QPushButton#logToolbarButton:pressed { background: #3d7eff; border-color: #3d7eff; }"
+        "QPushButton#settingsActionButton { background: #2e3440; color: #e6e8ec; border: 1px solid #4b5160;"
+        " border-radius: 4px; padding: 5px 12px; }"
+        "QPushButton#settingsActionButton:hover { border-color: #3d7eff; }"
+        "QPushButton#settingsActionButton:pressed { background: #3d7eff; border-color: #3d7eff; }"
         "QPushButton#saveSettingsButton { background: #2e3440; color: #e6e8ec; border: 1px solid #4b5160;"
         " border-radius: 4px; padding: 6px 18px; }"
         "QPushButton#saveSettingsButton:hover { border-color: #3d7eff; }"
@@ -249,6 +253,17 @@ SettingsPage::SettingsPage(SettingsStore& settingsStore, const Config& initialCo
     addField(avatarsForm, QStringLiteral("refresh_hours"), m_avatarRefreshHours,
              QStringLiteral("Age after which a stored channel avatar is refreshed, in hours."),
              QStringLiteral("1-720 h"));
+    auto* refreshAvatarsLabel = new QLabel(QStringLiteral("Cached avatars"));
+    refreshAvatarsLabel->setStyleSheet(QStringLiteral("color: #c6cad2;"));
+    auto* refreshAvatarsButton = new QPushButton(QStringLiteral("Refresh now"));
+    refreshAvatarsButton->setObjectName(QStringLiteral("settingsActionButton"));
+    refreshAvatarsButton->setCursor(Qt::PointingHandCursor);
+    refreshAvatarsButton->setToolTip(
+        QStringLiteral("Look up and download fresh copies of all saved channel avatars now. "
+                       "Current images stay visible until the new ones arrive."));
+    refreshAvatarsButton->setAccessibleName(QStringLiteral("Refresh cached avatars"));
+    refreshAvatarsLabel->setBuddy(refreshAvatarsButton);
+    avatarsForm->addRow(refreshAvatarsLabel, refreshAvatarsButton);
     sections->addStretch(1);
 
     scroll->setWidget(content);
@@ -382,6 +397,10 @@ SettingsPage::SettingsPage(SettingsStore& settingsStore, const Config& initialCo
             refreshLog();
             scrollLogToBottom();
         }
+    });
+    connect(refreshAvatarsButton, &QPushButton::clicked, this, [this]() {
+        emit refreshAvatarsRequested();
+        showNotice(QStringLiteral("Refreshing cached avatars in the background."), false);
     });
     connect(refreshLogButton, &QPushButton::clicked, this, &SettingsPage::refreshLog);
     connect(openFolderButton, &QPushButton::clicked, this, []() {

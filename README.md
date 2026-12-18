@@ -79,7 +79,7 @@ If recording fails before a buffer exists in `buffer` mode, the pane falls back 
 ### Settings
 
 - The **Settings** button in the top bar of the full-page channel browser opens a simple settings page with two tabs.
-- The **General** tab mirrors the settings sections and keys with UI controls grouped under `[ui]`, `[preview]`, `[status]`, `[media]`, `[playback]`, `[network]`, and `[avatars]`. Numeric fields show their accepted range next to the key and in the tooltip.
+- The **General** tab mirrors the settings sections and keys with UI controls grouped under `[ui]`, `[preview]`, `[status]`, `[media]`, `[playback]`, `[network]`, and `[avatars]`. Numeric fields show their accepted range next to the key and in the tooltip. The **Refresh now** button under cached avatars re-fetches every saved channel's avatar immediately in the background, keeping the current images until the new ones arrive.
 - The **Logs** tab holds the `[logging] level` control and a read-only view of `streamviewer.log` plus the rotated `.1`–`.3` files. A file picker selects the log, **Follow** refreshes it about once per second while the tab is visible, **Refresh** reloads once, and **Open folder** shows the log directory. The viewer keeps the last 5000 lines and stays at the bottom only when it is already there, so scrolling back to read does not jump.
 - Saving writes the settings to the SQLite `settings` table. Changes take effect on the next launch.
 - The bottom of the page shows the Git commit the build came from (with a `-dirty` suffix when tracked files had uncommitted changes) and the local build timestamp.

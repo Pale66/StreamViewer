@@ -39,6 +39,10 @@ public:
     // a stored avatar are queued immediately; removed channels are cancelled.
     void setChannels(const QList<Channel>& channels);
 
+    // Forces every idle channel's avatar to be looked up and downloaded again
+    // on the next tick, keeping the last good image until a new one arrives.
+    void refreshAll();
+
 signals:
     void avatarReady(qint64 channelId, const QImage& image);
     void avatarUnavailable(qint64 channelId);
