@@ -92,6 +92,8 @@ set(STREAMVIEWER_SUPPORT_HEADERS
 )
 file(GLOB_RECURSE STREAMVIEWER_MPV_SOURCES CONFIGURE_DEPENDS "${STREAMVIEWER_SRC_DIR}/players/mpv/*.cpp")
 file(GLOB_RECURSE STREAMVIEWER_MPV_HEADERS CONFIGURE_DEPENDS "${STREAMVIEWER_SRC_DIR}/players/mpv/*.h")
+file(GLOB_RECURSE STREAMVIEWER_WEBVIEW_SOURCES CONFIGURE_DEPENDS "${STREAMVIEWER_SRC_DIR}/webview/*.cpp")
+file(GLOB_RECURSE STREAMVIEWER_WEBVIEW_HEADERS CONFIGURE_DEPENDS "${STREAMVIEWER_SRC_DIR}/webview/*.h")
 file(GLOB_RECURSE STREAMVIEWER_UI_SOURCES CONFIGURE_DEPENDS "${STREAMVIEWER_SRC_DIR}/ui/*.cpp")
 file(GLOB_RECURSE STREAMVIEWER_UI_HEADERS CONFIGURE_DEPENDS "${STREAMVIEWER_SRC_DIR}/ui/*.h")
 
@@ -163,6 +165,28 @@ target_link_libraries(streamviewer_mpv
 )
 
 # ---------------------------------------------------------------------------
+# Bundled WebView2 host (Twitch chat tiles only)
+# ---------------------------------------------------------------------------
+qt_add_library(streamviewer_webview STATIC
+    ${STREAMVIEWER_WEBVIEW_SOURCES}
+    ${STREAMVIEWER_WEBVIEW_HEADERS}
+)
+
+target_include_directories(streamviewer_webview
+    PUBLIC "${STREAMVIEWER_SRC_DIR}"
+    PRIVATE "${WEBVIEW2_SDK_DIR}/build/native/include"
+)
+
+target_compile_definitions(streamviewer_webview PRIVATE
+    "STREAMVIEWER_WEBVIEW2_DEV_RUNTIME_DIR=\"${WEBVIEW2_RUNTIME_DIR}\""
+)
+
+target_link_libraries(streamviewer_webview
+    PUBLIC Qt6::Widgets Qt6::Gui Qt6::Core
+    PRIVATE "${WEBVIEW2_SDK_DIR}/build/native/x64/WebView2Loader.dll.lib" ole32
+)
+
+# ---------------------------------------------------------------------------
 # User interface
 # ---------------------------------------------------------------------------
 qt_add_library(streamviewer_ui STATIC
@@ -171,7 +195,7 @@ qt_add_library(streamviewer_ui STATIC
 )
 
 target_link_libraries(streamviewer_ui
-    PUBLIC streamviewer_core streamviewer_mpv Qt6::Widgets Qt6::OpenGLWidgets
+    PUBLIC streamviewer_core streamviewer_mpv streamviewer_webview Qt6::Widgets Qt6::OpenGLWidgets
 )
 
 # ---------------------------------------------------------------------------
@@ -194,6 +218,8 @@ add_custom_command(TARGET StreamViewer POST_BUILD
         "${CMAKE_CURRENT_SOURCE_DIR}/third_party/ffmpeg/bin/ffmpeg.exe" "$<TARGET_FILE_DIR:StreamViewer>"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${WEBVIEW2_SDK_DIR}/build/native/x64/WebView2Loader.dll" "$<TARGET_FILE_DIR:StreamViewer>"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${WEBVIEW2_RUNTIME_DIR}" "$<TARGET_FILE_DIR:StreamViewer>/WebView2Runtime"
     VERBATIM
 )
 
