@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/platform/avatar_source.h"
+#include "core/platform/chat_source.h"
 #include "core/platform/status_source.h"
 
 #include <QString>
@@ -59,6 +60,13 @@ public:
     // Describes how the platform reports live status over HTTP. A null source
     // means status probing falls back to yt-dlp for the platform.
     virtual const IStatusSource* statusSource() const
+    {
+        return nullptr;
+    }
+
+    // Describes the platform's anonymous popout chat page. A null source means
+    // the platform has no chat tiles.
+    virtual const IChatSource* chatSource() const
     {
         return nullptr;
     }

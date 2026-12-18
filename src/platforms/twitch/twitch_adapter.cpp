@@ -1,6 +1,7 @@
 #include "platforms/twitch/twitch_adapter.h"
 
 #include "core/platform/avatar_source.h"
+#include "core/platform/chat_source.h"
 #include "core/platform/status_source.h"
 #include "core/platform/url_utils.h"
 
@@ -87,6 +88,42 @@ public:
 
 const TwitchStatusSource kTwitchStatusSource;
 
+class TwitchChatSource final : public IChatSource
+{
+public:
+    QUrl chatUrl(const QString& platformChannelId) const override
+    {
+        const QString channel = platformChannelId.trimmed().toLower();
+        if (channel.isEmpty()) {
+            return {};
+        }
+        return QUrl(QStringLiteral("https://www.twitch.tv/popout/%1/chat").arg(channel));
+    }
+
+    bool isAllowedChatUrl(const QUrl& url) const override
+    {
+        if (!url.isValid() || url.scheme().compare(QStringLiteral("https"), Qt::CaseInsensitive) != 0
+            || url.host().compare(QStringLiteral("www.twitch.tv"), Qt::CaseInsensitive) != 0) {
+            return false;
+        }
+        const QString path = url.path();
+        const QString prefix = QStringLiteral("/popout/");
+        if (!path.startsWith(prefix, Qt::CaseInsensitive)) {
+            return false;
+        }
+        const QString rest = path.mid(prefix.size());
+        const int slash = rest.indexOf(QLatin1Char('/'));
+        if (slash <= 0) {
+            return false;
+        }
+        const QString suffix = rest.mid(slash);
+        return suffix.compare(QStringLiteral("/chat"), Qt::CaseInsensitive) == 0
+            || suffix.compare(QStringLiteral("/chat/"), Qt::CaseInsensitive) == 0;
+    }
+};
+
+const TwitchChatSource kTwitchChatSource;
+
 const QSet<QString>& reservedNames()
 {
     static const QSet<QString> reserved = {
@@ -170,4 +207,9 @@ const IAvatarSource* TwitchAdapter::avatarSource() const
 const IStatusSource* TwitchAdapter::statusSource() const
 {
     return &kTwitchStatusSource;
+}
+
+const IChatSource* TwitchAdapter::chatSource() const
+{
+    return &kTwitchChatSource;
 }

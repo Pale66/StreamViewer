@@ -12,4 +12,5 @@ public:
     QString thumbnailUrl(const QString& platformChannelId) const override;
     const IAvatarSource* avatarSource() const override;
     const IStatusSource* statusSource() const override;
+    const IChatSource* chatSource() const override;
 };

@@ -15,6 +15,7 @@ private slots:
     void platformRegistryRecognizes();
     void channelIdentity();
     void avatarLookups();
+    void chatSources();
 };
 
 void PlatformTest::twitchChannelUrls()
@@ -184,6 +185,38 @@ void PlatformTest::avatarLookups()
     QCOMPARE(youtubeSource->avatarUrl(
                  0, "<meta content=\"https://yt3.googleusercontent.com/a.png\" property=\"og:image\">"),
              QStringLiteral("https://yt3.googleusercontent.com/a.png"));
+}
+
+void PlatformTest::chatSources()
+{
+    PlatformRegistry registry;
+
+    const IPlatformAdapter* twitch = registry.adapterForId(QStringLiteral("twitch"));
+    QVERIFY(twitch != nullptr);
+    const IChatSource* chat = twitch->chatSource();
+    QVERIFY(chat != nullptr);
+    QCOMPARE(chat->chatUrl(QStringLiteral("SomeStreamer")).toString(),
+             QStringLiteral("https://www.twitch.tv/popout/somestreamer/chat"));
+    QVERIFY(!chat->chatUrl(QString()).isValid());
+
+    QVERIFY(chat->isAllowedChatUrl(
+        QUrl(QStringLiteral("https://www.twitch.tv/popout/somestreamer/chat"))));
+    QVERIFY(chat->isAllowedChatUrl(
+        QUrl(QStringLiteral("https://www.twitch.tv/popout/somestreamer/chat/"))));
+    QVERIFY(chat->isAllowedChatUrl(
+        QUrl(QStringLiteral("https://www.twitch.tv/popout/somestreamer/chat?popout="))));
+    QVERIFY(!chat->isAllowedChatUrl(QUrl(QStringLiteral("https://www.twitch.tv/somestreamer"))));
+    QVERIFY(!chat->isAllowedChatUrl(QUrl(QStringLiteral("https://www.twitch.tv/popout/"))));
+    QVERIFY(!chat->isAllowedChatUrl(QUrl(QStringLiteral("https://www.twitch.tv/popout/x/videos"))));
+    QVERIFY(!chat->isAllowedChatUrl(QUrl(QStringLiteral("https://example.com/popout/x/chat"))));
+    QVERIFY(!chat->isAllowedChatUrl(QUrl(QStringLiteral("http://www.twitch.tv/popout/x/chat"))));
+    QVERIFY(!chat->isAllowedChatUrl(QUrl()));
+
+    for (const QString& platform : {QStringLiteral("kick"), QStringLiteral("youtube")}) {
+        const IPlatformAdapter* adapter = registry.adapterForId(platform);
+        QVERIFY(adapter != nullptr);
+        QCOMPARE(adapter->chatSource(), static_cast<const IChatSource*>(nullptr));
+    }
 }
 
 QTEST_GUILESS_MAIN(PlatformTest)
