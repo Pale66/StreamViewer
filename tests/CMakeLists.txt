@@ -14,7 +14,7 @@ set(STREAMVIEWER_TESTS
     test_quality
     test_channel
     test_channel_drag
-    test_session_drag
+    test_pane_drag
     test_config
     test_database
     test_image

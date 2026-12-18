@@ -3,6 +3,7 @@
 #include "core/player/player_manager.h"
 #include "core/player/player_session.h"
 #include "ui/multiview/layout_view.h"
+#include "ui/multiview/pane.h"
 #include "ui/multiview/pane_widget.h"
 
 #include <QVBoxLayout>
@@ -44,7 +45,7 @@ MultiViewPage::MultiViewPage(PlayerManager& manager, QWidget* parent)
     connect(&m_manager, &PlayerManager::sessionStreamChanged, this, &MultiViewPage::refreshPane);
     connect(&m_manager, &PlayerManager::sessionActivated, this, [this](const QString& sessionId) {
         if (!m_closing) {
-            m_layout->setActiveSession(sessionId);
+            m_layout->setActivePane(sessionId);
         }
     });
     connect(&m_manager, &PlayerManager::sessionRemoved, this, &MultiViewPage::onSessionRemoved);
@@ -65,7 +66,7 @@ QString MultiViewPage::openChannel(const Channel& channel)
         if (m_focusMode != FocusMode::None) {
             setFocusMode(FocusMode::None, QString());
         }
-        m_layout->setActiveSession(result.sessionId);
+        m_layout->setActivePane(result.sessionId);
     }
     return result.sessionId;
 }
@@ -84,7 +85,7 @@ QString MultiViewPage::openChannelAt(const Channel& channel, const QString& targ
         if (m_focusMode != FocusMode::None) {
             setFocusMode(FocusMode::None, QString());
         }
-        m_layout->setActiveSession(result.sessionId);
+        m_layout->setActivePane(result.sessionId);
     }
     return result.sessionId;
 }
@@ -107,15 +108,15 @@ void MultiViewPage::closeAll()
 PaneWidget* MultiViewPage::createPane(const QString& sessionId)
 {
     auto* pane = new PaneWidget(sessionId, m_manager, m_layout);
-    connect(pane, &PaneWidget::activated, this, [this](const QString& id) {
-        m_layout->setActiveSession(id);
+    connect(pane, &Pane::activated, this, [this](const QString& id) {
+        m_layout->setActivePane(id);
         m_manager.activate(id);
     });
-    connect(pane, &PaneWidget::disconnectRequested, this, [this](const QString& id) {
+    connect(pane, &Pane::closeRequested, this, [this](const QString& id) {
         m_manager.closeSession(id);
     });
-    connect(pane, &PaneWidget::maximizeRequested, this, &MultiViewPage::toggleMaximize);
-    connect(pane, &PaneWidget::fullscreenRequested, this, &MultiViewPage::toggleFullscreen);
+    connect(pane, &Pane::maximizeRequested, this, &MultiViewPage::toggleMaximize);
+    connect(pane, &Pane::fullscreenRequested, this, &MultiViewPage::toggleFullscreen);
     pane->setDragEnabled(m_focusMode == FocusMode::None);
     return pane;
 }
@@ -230,7 +231,7 @@ void MultiViewPage::setFocusMode(FocusMode mode, const QString& sessionId)
     m_focusMode = mode;
     m_focusSession = mode == FocusMode::None ? QString() : sessionId;
 
-    if (PaneWidget* previous = m_panes.value(previousSession)) {
+    if (Pane* previous = m_panes.value(previousSession)) {
         if (previousSession != m_focusSession || previousMode != m_focusMode) {
             previous->setFocusState(false, false);
         }
@@ -240,15 +241,15 @@ void MultiViewPage::setFocusMode(FocusMode mode, const QString& sessionId)
 
     // Existing-pane dragging only makes sense in the tiled workspace. Sidebar
     // channel drops are still handled by LayoutView while maximized.
-    for (PaneWidget* pane : std::as_const(m_panes)) {
+    for (Pane* pane : std::as_const(m_panes)) {
         if (pane) {
             pane->setDragEnabled(mode == FocusMode::None);
         }
     }
 
-    if (PaneWidget* pane = m_panes.value(m_focusSession)) {
+    if (Pane* pane = m_panes.value(m_focusSession)) {
         pane->setFocusState(mode == FocusMode::Maximized, mode == FocusMode::Fullscreen);
-        m_layout->setActiveSession(m_focusSession);
+        m_layout->setActivePane(m_focusSession);
         m_manager.activate(m_focusSession);
     }
 
@@ -262,7 +263,7 @@ void MultiViewPage::refreshPane(const QString& sessionId)
     if (m_closing) {
         return;
     }
-    if (PaneWidget* pane = m_panes.value(sessionId)) {
+    if (auto* pane = dynamic_cast<PaneWidget*>(m_panes.value(sessionId))) {
         pane->refresh();
     }
 }

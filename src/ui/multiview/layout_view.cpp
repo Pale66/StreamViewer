@@ -1,8 +1,8 @@
 #include "ui/multiview/layout_view.h"
 
 #include "core/channel/channel_drag.h"
-#include "core/player/session_drag.h"
-#include "ui/multiview/pane_widget.h"
+#include "core/layout/pane_drag.h"
+#include "ui/multiview/pane.h"
 
 #include <QDragEnterEvent>
 #include <QDragLeaveEvent>
@@ -146,16 +146,16 @@ LayoutView::LayoutView(QWidget* parent)
     m_dropIndicator->hide();
 }
 
-bool LayoutView::addPane(const QString& sessionId, PaneWidget* pane)
+bool LayoutView::addPane(const QString& paneId, Pane* pane)
 {
-    if (!pane || m_panes.contains(sessionId) || m_tree.contains(sessionId)) {
+    if (!pane || m_panes.contains(paneId) || m_tree.contains(paneId)) {
         return false;
     }
 
     if (m_tree.isEmpty()) {
-        m_tree.setRootSession(sessionId);
+        m_tree.setRootSession(paneId);
     } else {
-        QString target = m_activeSession;
+        QString target = m_activePane;
         if (target.isEmpty() || !m_tree.contains(target)) {
             target = m_tree.sessions().value(0);
         }
@@ -164,47 +164,47 @@ bool LayoutView::addPane(const QString& sessionId, PaneWidget* pane)
         const LayoutTree::Orientation orientation = targetRect.width() >= targetRect.height()
             ? LayoutTree::Orientation::Horizontal
             : LayoutTree::Orientation::Vertical;
-        if (!m_tree.split(target, sessionId, orientation)) {
+        if (!m_tree.split(target, paneId, orientation)) {
             return false;
         }
     }
 
     pane->setParent(this);
     pane->show();
-    m_panes.insert(sessionId, pane);
+    m_panes.insert(paneId, pane);
 
-    setActiveSession(sessionId);
+    setActivePane(paneId);
     relayout();
     update();
     return true;
 }
 
-bool LayoutView::addPaneAt(const QString& sessionId, PaneWidget* pane, const QString& targetSessionId,
+bool LayoutView::addPaneAt(const QString& paneId, Pane* pane, const QString& targetPaneId,
                            LayoutTree::Side side)
 {
-    if (!pane || m_panes.contains(sessionId) || !m_tree.contains(targetSessionId)) {
+    if (!pane || m_panes.contains(paneId) || !m_tree.contains(targetPaneId)) {
         return false;
     }
-    if (!m_tree.splitAt(targetSessionId, sessionId, side)) {
+    if (!m_tree.splitAt(targetPaneId, paneId, side)) {
         return false;
     }
 
     pane->setParent(this);
     pane->show();
-    m_panes.insert(sessionId, pane);
+    m_panes.insert(paneId, pane);
 
-    setActiveSession(sessionId);
+    setActivePane(paneId);
     relayout();
     update();
     return true;
 }
 
-bool LayoutView::canInsertAt(const QString& targetSessionId) const
+bool LayoutView::canInsertAt(const QString& targetPaneId) const
 {
-    if (targetSessionId.isEmpty() || !m_tree.contains(targetSessionId) || !m_panes.contains(targetSessionId)) {
+    if (targetPaneId.isEmpty() || !m_tree.contains(targetPaneId) || !m_panes.contains(targetPaneId)) {
         return false;
     }
-    return m_focusedSession.isEmpty() || m_focusedSession == targetSessionId;
+    return m_focusedPane.isEmpty() || m_focusedPane == targetPaneId;
 }
 
 void LayoutView::setChannelInsertValidator(std::function<bool(qint64)> validator)
@@ -212,27 +212,27 @@ void LayoutView::setChannelInsertValidator(std::function<bool(qint64)> validator
     m_channelInsertValidator = std::move(validator);
 }
 
-void LayoutView::removePane(const QString& sessionId)
+void LayoutView::removePane(const QString& paneId)
 {
-    PaneWidget* pane = m_panes.take(sessionId);
+    Pane* pane = m_panes.take(paneId);
     if (!pane) {
         return;
     }
 
-    pane->releaseRenderSurface();
+    pane->prepareForClose();
     pane->hide();
     pane->deleteLater();
 
-    m_tree.remove(sessionId);
+    m_tree.remove(paneId);
 
-    if (m_activeSession == sessionId) {
-        m_activeSession = m_tree.sessions().value(0);
-        if (PaneWidget* next = m_panes.value(m_activeSession)) {
+    if (m_activePane == paneId) {
+        m_activePane = m_tree.sessions().value(0);
+        if (Pane* next = m_panes.value(m_activePane)) {
             next->setActive(true);
         }
     }
-    if (m_focusedSession == sessionId) {
-        m_focusedSession.clear();
+    if (m_focusedPane == paneId) {
+        m_focusedPane.clear();
     }
 
     relayout();
@@ -245,28 +245,28 @@ void LayoutView::clearPanes()
     const auto panes = m_panes;
     m_panes.clear();
     m_tree.clear();
-    m_activeSession.clear();
-    m_focusedSession.clear();
+    m_activePane.clear();
+    m_focusedPane.clear();
 
-    for (PaneWidget* pane : panes) {
+    for (Pane* pane : panes) {
         if (!pane) {
             continue;
         }
-        pane->releaseRenderSurface();
+        pane->prepareForClose();
         delete pane;
     }
     update();
 }
 
-PaneWidget* LayoutView::pane(const QString& sessionId) const
+Pane* LayoutView::pane(const QString& paneId) const
 {
-    return m_panes.value(sessionId);
+    return m_panes.value(paneId);
 }
 
-void LayoutView::setActiveSession(const QString& sessionId)
+void LayoutView::setActivePane(const QString& paneId)
 {
-    if (m_activeSession == sessionId) {
-        if (PaneWidget* active = m_panes.value(sessionId)) {
+    if (m_activePane == paneId) {
+        if (Pane* active = m_panes.value(paneId)) {
             active->setActive(true);
             active->raise();
         }
@@ -276,12 +276,12 @@ void LayoutView::setActiveSession(const QString& sessionId)
         return;
     }
 
-    if (PaneWidget* previous = m_panes.value(m_activeSession)) {
+    if (Pane* previous = m_panes.value(m_activePane)) {
         previous->setActive(false);
     }
 
-    m_activeSession = sessionId;
-    if (PaneWidget* active = m_panes.value(sessionId)) {
+    m_activePane = paneId;
+    if (Pane* active = m_panes.value(paneId)) {
         active->setActive(true);
         active->raise();
     }
@@ -291,14 +291,14 @@ void LayoutView::setActiveSession(const QString& sessionId)
     update();
 }
 
-void LayoutView::setFocusedPane(const QString& sessionId)
+void LayoutView::setFocusedPane(const QString& paneId)
 {
-    const QString wanted = m_panes.contains(sessionId) ? sessionId : QString();
-    if (m_focusedSession == wanted) {
+    const QString wanted = m_panes.contains(paneId) ? paneId : QString();
+    if (m_focusedPane == wanted) {
         return;
     }
 
-    m_focusedSession = wanted;
+    m_focusedPane = wanted;
     m_dragging = false;
     m_hoveringHandle = false;
     m_hoverPath.clear();
@@ -438,18 +438,18 @@ bool LayoutView::decodeDropChannel(const QMimeData* mimeData, qint64* channelId)
     return true;
 }
 
-bool LayoutView::decodeDropSession(const QMimeData* mimeData, QString* sessionId) const
+bool LayoutView::decodeDropPane(const QMimeData* mimeData, QString* paneId) const
 {
-    if (!mimeData || !mimeData->hasFormat(session_drag::kMimeType)) {
+    if (!mimeData || !mimeData->hasFormat(pane_drag::kMimeType)) {
         return false;
     }
 
     QString decoded;
-    if (!session_drag::decodeSessionId(mimeData->data(session_drag::kMimeType), &decoded)) {
+    if (!pane_drag::decodePaneId(mimeData->data(pane_drag::kMimeType), &decoded)) {
         return false;
     }
-    if (sessionId) {
-        *sessionId = decoded;
+    if (paneId) {
+        *paneId = decoded;
     }
     return true;
 }
@@ -464,26 +464,26 @@ bool LayoutView::updateChannelDropPreview(qint64 channelId, const QPointF& posit
     QString target;
     QRectF targetRect;
 
-    if (!m_focusedSession.isEmpty()) {
-        if (!m_panes.contains(m_focusedSession) || !m_tree.contains(m_focusedSession)) {
+    if (!m_focusedPane.isEmpty()) {
+        if (!m_panes.contains(m_focusedPane) || !m_tree.contains(m_focusedPane)) {
             clearDropPreview();
             return false;
         }
-        target = m_focusedSession;
+        target = m_focusedPane;
         targetRect = QRectF(rect());
         if (!targetRect.contains(position)) {
             clearDropPreview();
             return false;
         }
     } else {
-        const QStringList sessions = m_tree.sessions();
-        for (const QString& sessionId : sessions) {
-            if (!m_panes.contains(sessionId)) {
+        const QStringList panes = m_tree.sessions();
+        for (const QString& paneId : panes) {
+            if (!m_panes.contains(paneId)) {
                 continue;
             }
-            const QRectF paneRect = m_tree.rectFor(sessionId, QRectF(rect()));
+            const QRectF paneRect = m_tree.rectFor(paneId, QRectF(rect()));
             if (paneRect.contains(position)) {
-                target = sessionId;
+                target = paneId;
                 targetRect = paneRect;
                 break;
             }
@@ -502,8 +502,8 @@ bool LayoutView::updateChannelDropPreview(qint64 channelId, const QPointF& posit
     }
 
     m_dropKind = DropKind::Channel;
-    m_dropSourceSession.clear();
-    m_dropTargetSession = target;
+    m_dropSourcePane.clear();
+    m_dropTargetPane = target;
     m_dropSide = side;
     m_dropZone.reset();
 
@@ -511,6 +511,7 @@ bool LayoutView::updateChannelDropPreview(qint64 channelId, const QPointF& posit
     // must not suggest that a new split will be created.
     if (m_channelInsertValidator && !m_channelInsertValidator(channelId)) {
         m_dropIndicator->hide();
+        setDropOverlayActive(false);
         return true;
     }
 
@@ -522,29 +523,30 @@ bool LayoutView::updateChannelDropPreview(qint64 channelId, const QPointF& posit
 
     static_cast<DropIndicator*>(m_dropIndicator)->setMode(DropIndicator::Mode::Insert);
     m_dropIndicator->setGeometry(preview.toAlignedRect());
+    setDropOverlayActive(true);
     m_dropIndicator->show();
     m_dropIndicator->raise();
     return true;
 }
 
-bool LayoutView::updatePaneDropPreview(const QString& sourceSessionId, const QPointF& position)
+bool LayoutView::updatePaneDropPreview(const QString& sourcePaneId, const QPointF& position)
 {
-    if (!m_focusedSession.isEmpty() || m_tree.isEmpty()
-        || !m_tree.contains(sourceSessionId) || !m_panes.contains(sourceSessionId)) {
+    if (!m_focusedPane.isEmpty() || m_tree.isEmpty()
+        || !m_tree.contains(sourcePaneId) || !m_panes.contains(sourcePaneId)) {
         clearDropPreview();
         return false;
     }
 
     QString target;
     QRectF targetRect;
-    const QStringList sessions = m_tree.sessions();
-    for (const QString& sessionId : sessions) {
-        if (sessionId == sourceSessionId || !m_panes.contains(sessionId)) {
+    const QStringList panes = m_tree.sessions();
+    for (const QString& paneId : panes) {
+        if (paneId == sourcePaneId || !m_panes.contains(paneId)) {
             continue;
         }
-        const QRectF paneRect = m_tree.rectFor(sessionId, QRectF(rect()));
+        const QRectF paneRect = m_tree.rectFor(paneId, QRectF(rect()));
         if (paneRect.contains(position)) {
-            target = sessionId;
+            target = paneId;
             targetRect = paneRect;
             break;
         }
@@ -581,16 +583,30 @@ bool LayoutView::updatePaneDropPreview(const QString& sourceSessionId, const QPo
     }
 
     m_dropKind = DropKind::Pane;
-    m_dropSourceSession = sourceSessionId;
-    m_dropTargetSession = target;
+    m_dropSourcePane = sourcePaneId;
+    m_dropTargetPane = target;
     m_dropSide.reset();
     m_dropZone = zone;
 
     static_cast<DropIndicator*>(m_dropIndicator)->setMode(mode);
     m_dropIndicator->setGeometry(preview.toAlignedRect());
+    setDropOverlayActive(true);
     m_dropIndicator->show();
     m_dropIndicator->raise();
     return true;
+}
+
+void LayoutView::setDropOverlayActive(bool active)
+{
+    if (m_dropOverlayActive == active) {
+        return;
+    }
+    m_dropOverlayActive = active;
+    for (Pane* pane : std::as_const(m_panes)) {
+        if (pane) {
+            pane->setDropPreviewActive(active);
+        }
+    }
 }
 
 void LayoutView::clearDropPreview()
@@ -598,9 +614,10 @@ void LayoutView::clearDropPreview()
     if (m_dropIndicator) {
         m_dropIndicator->hide();
     }
+    setDropOverlayActive(false);
     m_dropKind = DropKind::None;
-    m_dropSourceSession.clear();
-    m_dropTargetSession.clear();
+    m_dropSourcePane.clear();
+    m_dropTargetPane.clear();
     m_dropSide.reset();
     m_dropZone.reset();
 }
@@ -621,17 +638,17 @@ void LayoutView::dragEnterEvent(QDragEnterEvent* event)
         return;
     }
 
-    QString sourceSessionId;
-    if (decodeDropSession(event->mimeData(), &sourceSessionId)) {
-        if (!m_focusedSession.isEmpty() || !m_tree.contains(sourceSessionId)
-            || !m_panes.contains(sourceSessionId)) {
+    QString sourcePaneId;
+    if (decodeDropPane(event->mimeData(), &sourcePaneId)) {
+        if (!m_focusedPane.isEmpty() || !m_tree.contains(sourcePaneId)
+            || !m_panes.contains(sourcePaneId)) {
             clearDropPreview();
             event->ignore();
             return;
         }
         // Keep receiving moves while over the source itself or a gap; only a
         // valid other pane accepts the move and the drop.
-        updatePaneDropPreview(sourceSessionId, event->position());
+        updatePaneDropPreview(sourcePaneId, event->position());
         event->acceptProposedAction();
         return;
     }
@@ -653,9 +670,9 @@ void LayoutView::dragMoveEvent(QDragMoveEvent* event)
         return;
     }
 
-    QString sourceSessionId;
-    if (decodeDropSession(event->mimeData(), &sourceSessionId)) {
-        if (!updatePaneDropPreview(sourceSessionId, event->position())) {
+    QString sourcePaneId;
+    if (decodeDropPane(event->mimeData(), &sourcePaneId)) {
+        if (!updatePaneDropPreview(sourcePaneId, event->position())) {
             clearDropPreview();
             event->ignore();
             return;
@@ -679,50 +696,50 @@ void LayoutView::dropEvent(QDropEvent* event)
     qint64 channelId = 0;
     if (decodeDropChannel(event->mimeData(), &channelId)) {
         if (!updateChannelDropPreview(channelId, event->position())
-            || m_dropKind != DropKind::Channel || m_dropTargetSession.isEmpty()
+            || m_dropKind != DropKind::Channel || m_dropTargetPane.isEmpty()
             || !m_dropSide) {
             clearDropPreview();
             event->ignore();
             return;
         }
 
-        const QString targetSessionId = m_dropTargetSession;
+        const QString targetPaneId = m_dropTargetPane;
         const LayoutTree::Side side = *m_dropSide;
         clearDropPreview();
 
         event->setDropAction(Qt::CopyAction);
         event->accept();
-        emit channelDropRequested(channelId, targetSessionId, side);
+        emit channelDropRequested(channelId, targetPaneId, side);
         return;
     }
 
-    QString sourceSessionId;
-    if (decodeDropSession(event->mimeData(), &sourceSessionId)) {
-        if (!updatePaneDropPreview(sourceSessionId, event->position())
-            || m_dropKind != DropKind::Pane || m_dropSourceSession != sourceSessionId
-            || m_dropTargetSession.isEmpty() || !m_dropZone) {
+    QString sourcePaneId;
+    if (decodeDropPane(event->mimeData(), &sourcePaneId)) {
+        if (!updatePaneDropPreview(sourcePaneId, event->position())
+            || m_dropKind != DropKind::Pane || m_dropSourcePane != sourcePaneId
+            || m_dropTargetPane.isEmpty() || !m_dropZone) {
             clearDropPreview();
             event->ignore();
             return;
         }
 
-        const QString targetSessionId = m_dropTargetSession;
+        const QString targetPaneId = m_dropTargetPane;
         const LayoutTree::DropZone zone = *m_dropZone;
         clearDropPreview();
 
         bool changed = false;
         if (zone == LayoutTree::DropZone::Center) {
-            changed = m_tree.swap(sourceSessionId, targetSessionId);
+            changed = m_tree.swap(sourcePaneId, targetPaneId);
         } else {
             const std::optional<LayoutTree::Side> side = sideForZone(zone);
-            changed = side && m_tree.moveToSide(sourceSessionId, targetSessionId, *side);
+            changed = side && m_tree.moveToSide(sourcePaneId, targetPaneId, *side);
         }
         if (!changed) {
             event->ignore();
             return;
         }
 
-        setActiveSession(sourceSessionId);
+        setActivePane(sourcePaneId);
         relayout();
         update();
         event->setDropAction(Qt::MoveAction);
@@ -738,22 +755,22 @@ void LayoutView::relayout()
 {
     clearDropPreview();
 
-    if (!m_focusedSession.isEmpty()
-        && (!m_panes.contains(m_focusedSession) || !m_tree.contains(m_focusedSession))) {
-        m_focusedSession.clear();
+    if (!m_focusedPane.isEmpty()
+        && (!m_panes.contains(m_focusedPane) || !m_tree.contains(m_focusedPane))) {
+        m_focusedPane.clear();
     }
 
-    if (!m_focusedSession.isEmpty()) {
-        // One pane covers the workspace; the other players stay alive (decoding
+    if (!m_focusedPane.isEmpty()) {
+        // One pane covers the workspace; the other panes stay alive (decoding
         // and audio continue) but are not drawn or laid out.
         m_splitLines.clear();
-        const QStringList sessions = m_tree.sessions();
-        for (const QString& sessionId : sessions) {
-            PaneWidget* pane = m_panes.value(sessionId);
+        const QStringList panes = m_tree.sessions();
+        for (const QString& paneId : panes) {
+            Pane* pane = m_panes.value(paneId);
             if (!pane) {
                 continue;
             }
-            if (sessionId == m_focusedSession) {
+            if (paneId == m_focusedPane) {
                 pane->setGeometry(rect());
                 pane->show();
                 pane->raise();
@@ -765,13 +782,13 @@ void LayoutView::relayout()
     }
 
     m_splitLines = m_tree.splitLines(QRectF(rect()), 7.0);
-    const QStringList sessions = m_tree.sessions();
-    for (const QString& sessionId : sessions) {
-        PaneWidget* pane = m_panes.value(sessionId);
+    const QStringList panes = m_tree.sessions();
+    for (const QString& paneId : panes) {
+        Pane* pane = m_panes.value(paneId);
         if (!pane) {
             continue;
         }
-        const QRectF geometry = m_tree.rectFor(sessionId, QRectF(rect()));
+        const QRectF geometry = m_tree.rectFor(paneId, QRectF(rect()));
         pane->setGeometry(geometry.toAlignedRect());
         pane->show();
     }

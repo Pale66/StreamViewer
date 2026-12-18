@@ -1,9 +1,9 @@
 #pragma once
 
 #include "core/channel/channel.h"
+#include "ui/multiview/pane.h"
 
 #include <QElapsedTimer>
-#include <QFrame>
 #include <QPoint>
 
 class PlayerManager;
@@ -15,7 +15,7 @@ class QTimer;
 class QToolButton;
 
 // One multi-view pane: render surface plus per-pane playback controls.
-class PaneWidget final : public QFrame
+class PaneWidget final : public Pane
 {
     Q_OBJECT
 
@@ -24,25 +24,21 @@ public:
     ~PaneWidget() override;
 
     QString sessionId() const { return m_sessionId; }
+    QString paneId() const override { return m_sessionId; }
 
     // Destroys the mpv render context but leaves the mpv instance running.
     // Called before the session is released.
     void releaseRenderSurface();
+    void prepareForClose() override { releaseRenderSurface(); }
 
-    void setActive(bool active);
+    void setActive(bool active) override;
     // Updates the focus buttons after the workspace focus mode changes.
-    void setFocusState(bool maximized, bool fullscreen);
+    void setFocusState(bool maximized, bool fullscreen) override;
     // Existing panes can be dragged onto another pane unless a focus mode is
     // active. Disabling this also cancels an unfinished press.
-    void setDragEnabled(bool enabled);
-    bool isDragEnabled() const { return m_dragEnabled; }
+    void setDragEnabled(bool enabled) override;
+    bool isDragEnabled() const override { return m_dragEnabled; }
     void refresh();
-
-signals:
-    void activated(const QString& sessionId);
-    void disconnectRequested(const QString& sessionId);
-    void maximizeRequested(const QString& sessionId);
-    void fullscreenRequested(const QString& sessionId);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;

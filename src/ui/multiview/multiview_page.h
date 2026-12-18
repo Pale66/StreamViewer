@@ -8,6 +8,7 @@
 
 class PlayerManager;
 class LayoutView;
+class Pane;
 class PaneWidget;
 
 // The multi-view page. Keeps panes alive independently of page visibility and
@@ -57,7 +58,7 @@ private:
 
     PlayerManager& m_manager;
     LayoutView* m_layout = nullptr;
-    QHash<QString, PaneWidget*> m_panes;
+    QHash<QString, Pane*> m_panes;
     FocusMode m_focusMode = FocusMode::None;
     QString m_focusSession;
     bool m_closing = false;

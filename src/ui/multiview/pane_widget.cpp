@@ -3,7 +3,7 @@
 #include "core/player/live_time.h"
 #include "core/player/player_manager.h"
 #include "core/player/player_session.h"
-#include "core/player/session_drag.h"
+#include "core/layout/pane_drag.h"
 #include "players/mpv/mpv_backend.h"
 #include "players/mpv/mpv_render_widget.h"
 
@@ -202,7 +202,7 @@ QPixmap makePaneDragPixmap(const QString& displayName)
 } // namespace
 
 PaneWidget::PaneWidget(const QString& sessionId, PlayerManager& manager, QWidget* parent)
-    : QFrame(parent)
+    : Pane(parent)
     , m_manager(manager)
     , m_sessionId(sessionId)
 {
@@ -420,7 +420,7 @@ void PaneWidget::buildUi()
     connect(m_restartButton, &QToolButton::clicked, this, [this]() { m_manager.restart(m_sessionId); });
     connect(m_retryButton, &QToolButton::clicked, this, [this]() { m_manager.retry(m_sessionId); });
     connect(m_disconnectButton, &QToolButton::clicked, this,
-            [this]() { emit disconnectRequested(m_sessionId); });
+            [this]() { emit closeRequested(m_sessionId); });
     connect(m_maximizeButton, &QToolButton::clicked, this,
             [this]() { emit maximizeRequested(m_sessionId); });
     connect(m_fullscreenButton, &QToolButton::clicked, this,
@@ -670,14 +670,14 @@ void PaneWidget::clearDragState()
 void PaneWidget::startDrag()
 {
     m_dragPending = false;
-    const QByteArray payload = session_drag::encodeSessionId(m_sessionId);
+    const QByteArray payload = pane_drag::encodePaneId(m_sessionId);
     if (payload.isEmpty()) {
         return;
     }
 
     auto* drag = new QDrag(this);
     auto* mime = new QMimeData();
-    mime->setData(session_drag::kMimeType, payload);
+    mime->setData(pane_drag::kMimeType, payload);
     drag->setMimeData(mime);
 
     const QPixmap pixmap = makePaneDragPixmap(m_channel.displayName);

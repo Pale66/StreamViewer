@@ -8,7 +8,7 @@
 #include <functional>
 #include <optional>
 
-class PaneWidget;
+class Pane;
 class QDragEnterEvent;
 class QDragLeaveEvent;
 class QDragMoveEvent;
@@ -25,39 +25,39 @@ public:
     explicit LayoutView(QWidget* parent = nullptr);
 
     // Adds a pane using the normal split of the active pane. Returns false if
-    // the pane or session is already attached.
-    bool addPane(const QString& sessionId, PaneWidget* pane);
+    // the pane or leaf ID is already attached.
+    bool addPane(const QString& paneId, Pane* pane);
     // Adds a pane on the requested side of an existing pane. The rest of the
     // tree is untouched; only geometry changes.
-    bool addPaneAt(const QString& sessionId, PaneWidget* pane, const QString& targetSessionId,
+    bool addPaneAt(const QString& paneId, Pane* pane, const QString& targetPaneId,
                    LayoutTree::Side side);
-    // True when a drop could currently target this session. In a focus mode
-    // only the focused, visible pane is a valid target.
-    bool canInsertAt(const QString& targetSessionId) const;
+    // True when a drop could currently target this pane. In a focus mode only
+    // the focused, visible pane is a valid target.
+    bool canInsertAt(const QString& targetPaneId) const;
     // Supplied by the owner to say whether a channel still needs a new pane.
     // False hides the insertion highlight but still allows the drop to focus
     // an already-open channel instead of duplicating it.
     void setChannelInsertValidator(std::function<bool(qint64)> validator);
-    void removePane(const QString& sessionId);
+    void removePane(const QString& paneId);
     void clearPanes();
 
-    PaneWidget* pane(const QString& sessionId) const;
-    QString activeSession() const { return m_activeSession; }
-    void setActiveSession(const QString& sessionId);
+    Pane* pane(const QString& paneId) const;
+    QString activePane() const { return m_activePane; }
+    void setActivePane(const QString& paneId);
     bool isEmpty() const { return m_tree.isEmpty(); }
 
     // Shows one pane over the whole workspace and hides the others. The tree
-    // and all player sessions stay untouched, so clearing the focus restores
-    // the exact previous layout. An empty id clears the focus.
-    void setFocusedPane(const QString& sessionId);
-    QString focusedPane() const { return m_focusedSession; }
+    // and all other panes stay untouched, so clearing the focus restores the
+    // exact previous layout. An empty id clears the focus.
+    void setFocusedPane(const QString& paneId);
+    QString focusedPane() const { return m_focusedPane; }
 
     const LayoutTree& tree() const { return m_tree; }
 
 signals:
     // Emitted after a valid sidebar channel is dropped on a pane. The receiver
     // creates or focuses the session and then inserts the pane at the side.
-    void channelDropRequested(qint64 channelId, const QString& targetSessionId, LayoutTree::Side side);
+    void channelDropRequested(qint64 channelId, const QString& targetPaneId, LayoutTree::Side side);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -82,23 +82,25 @@ private:
     void updateCursor(const QPoint& position);
     const LayoutTree::SplitLine* hitTest(const QPoint& position) const;
     bool decodeDropChannel(const QMimeData* mimeData, qint64* channelId) const;
-    bool decodeDropSession(const QMimeData* mimeData, QString* sessionId) const;
+    bool decodeDropPane(const QMimeData* mimeData, QString* paneId) const;
     bool updateChannelDropPreview(qint64 channelId, const QPointF& position);
-    bool updatePaneDropPreview(const QString& sourceSessionId, const QPointF& position);
+    bool updatePaneDropPreview(const QString& sourcePaneId, const QPointF& position);
     void clearDropPreview();
+    void setDropOverlayActive(bool active);
 
     LayoutTree m_tree;
-    QHash<QString, PaneWidget*> m_panes;
-    QString m_activeSession;
-    QString m_focusedSession;
+    QHash<QString, Pane*> m_panes;
+    QString m_activePane;
+    QString m_focusedPane;
     std::function<bool(qint64)> m_channelInsertValidator;
     QWidget* m_dropIndicator = nullptr;
     DropKind m_dropKind = DropKind::None;
-    QString m_dropSourceSession;
-    QString m_dropTargetSession;
+    QString m_dropSourcePane;
+    QString m_dropTargetPane;
     std::optional<LayoutTree::Side> m_dropSide;
     std::optional<LayoutTree::DropZone> m_dropZone;
     QList<LayoutTree::SplitLine> m_splitLines;
+    bool m_dropOverlayActive = false;
     bool m_dragging = false;
     bool m_hoveringHandle = false;
     QVector<int> m_hoverPath;
