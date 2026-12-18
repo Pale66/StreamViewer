@@ -15,6 +15,7 @@ set(STREAMVIEWER_TESTS
     test_channel
     test_channel_drag
     test_pane_drag
+    test_chat_tabs
     test_config
     test_database
     test_image
