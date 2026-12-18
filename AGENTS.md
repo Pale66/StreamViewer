@@ -18,10 +18,10 @@ documented in [README.md](README.md); keep them there instead of duplicating the
 - Keep the UI, platform-specific logic, stream extraction, and playback lifecycle separate.
 - Platform URL parsing and playback behavior belong to the adapters under `core/platform` and `platforms/*`. UI code must not contain platform-specific URL parsing or playback logic.
 - `PlayerManager` owns player sessions and their backends. Pages and pane widgets must never own playback lifetime.
-- Modules: `app`, `core/{channel,layout,platform,player}`, `platforms/{twitch,kick,youtube}`, `players/mpv`, `ui/{channel_browser,multiview,settings}`, `database`, `services`.
+- Modules: `app`, `core/{channel,layout,platform,player,chat}`, `platforms/{twitch,kick,youtube}`, `players/mpv`, `webview`, `ui/{channel_browser,multiview,settings}`, `database`, `services`.
 - The split tree is the single source of truth for layout. All panes are children of one stable container and are never reparented after creation; layout changes only update geometry.
 - Resolve third-party paths from the CMake presets and `third_party/`, never from hard-coded toolchain paths.
-- Do not introduce a browser engine or authentication system unless a concrete requirement makes it necessary.
+- Do not introduce a general-purpose browser engine or an authentication system. The single exception is the bundled WebView2 runtime used only by Twitch chat tiles to render the provider's own popout chat page; all other web access stays in the platform/network services described below.
 
 ## View behavior
 
@@ -42,15 +42,29 @@ documented in [README.md](README.md); keep them there instead of duplicating the
 - The context menu offers open, copy URL, and remove. Removal asks for confirmation and closes an open pane for that channel.
 - Persist the channel list and cached profile avatars.
 
+### Twitch chat tiles
+
+- A chat tile is a session-only multi-view pane. It is not persisted and has no restore state on launch.
+- The sidebar's **New chat** button creates an independent chat tile on click and can be dragged onto an existing pane to split it on the nearest side. Repeated clicks or drags create additional independent tiles.
+- Each platform adapter may expose an `IChatSource` describing the provider's own anonymous popout chat URL. Only Twitch exposes one in v1; Kick and YouTube channels never appear in chat tabs.
+- Every open Twitch stream pane contributes a tab to every chat tile, regardless of playback state. Open/close order is deterministic. Adding or removing a Twitch pane updates every tile; each tile keeps its own selected tab and falls back to an adjacent or first remaining tab, or an empty state when no Twitch stream is open.
+- A chat tile's top bar holds its tabs plus maximize, full screen, and close controls. Empty space in that bar drags the tile through the common pane-drag path.
+- Each tile keeps one live WebView per tab, even when unselected, so background chats keep receiving messages and switching is instant without reloading history. Only the selected WebView is visible. Unselected tabs must not be destroyed, recreated, or navigated when selection changes.
+- Chat browsing is anonymous and read-only: use an ephemeral browser profile per application run, never offer login, never send chat from the app, restrict top-level navigation to the provider's popout chat page, open external links and new windows in the system browser, and deny all browser permission requests.
+- Chat tiles use the bundled WebView2 runtime through the `streamviewer_webview` target. Keep WebView2 COM and window lifecycle out of `streamviewer_core`; UI and tests depend on platform-agnostic chat metadata and URL sources.
+- WebView child windows have native airspace above Qt-painted siblings. Hide native web content while a Qt drop preview overlays a chat tile and restore it afterwards without navigating or destroying the WebView.
+- Destroy WebView controllers deterministically when a tile closes, when the workspace closes, and on application shutdown. Keep the ephemeral profile directory application-owned and remove it on shutdown; never leave `msedgewebview2` processes behind.
+
 ### Multi-view
 
 - Channels can be added from the browser; multiple streams play simultaneously in one window.
-- Model the workspace as a split tree: a leaf holds one player-session ID, an internal node holds an orientation, a ratio, and exactly two children.
+- A layout leaf holds either a player session or a chat tile. The split tree stores opaque leaf IDs; the multi-view page maps each ID to its pane widget. Both kinds of pane participate in splitting, resizing, dragging, swapping, focusing, maximizing, full screen, and cleanup through the same pane interface.
+- Model the workspace as a split tree: a leaf holds one player-session or chat-tile ID, an internal node holds an orientation, a ratio, and exactly two children.
 - Compute pane rectangles from the tree and the container size. Do not use nested `QSplitter` widgets as the source of truth.
 - Adding a pane splits the target leaf; removing a pane collapses its parent into the sibling; removing the last pane leaves a valid empty state.
 - Dragging a splitter handle updates the tree ratio and re-lays out the panes.
-- Existing panes can be dragged from their video or status area, excluding the control bar and other interactive controls. While focus modes are active, existing-pane dragging is disabled; sidebar channel drops keep working in maximized mode.
-- An existing-pane drag uses five drop zones. The middle 40% of the target pane's width and height is the centre zone: dropping there swaps the two sessions between their current leaves, preserving all geometry and ratios. The surrounding side zones use the normalised nearest-side rule: dropping moves the dragged session by first removing its leaf and collapsing that parent so the sibling expands, then splitting the target on the chosen side at 50/50. Dropping on the source itself, a splitter gap, or outside the workspace cancels without changing the tree. A move or swap only changes tree session placement and pane geometry; pane widgets and playback sessions are never recreated or reparented, and the dragged session becomes active. Sidebar-channel drops continue to use side zones only.
+- Existing panes can be dragged from their video/status area or a chat tile's empty top bar, excluding controls; while focus modes are active, existing-pane dragging is disabled and sidebar channel/chat drops keep working in maximized mode.
+- An existing-pane drag uses five drop zones. The middle 40% of the target pane's width and height is the centre zone: dropping there swaps the two leaves between their current slots, preserving all geometry and ratios. The surrounding side zones use the normalised nearest-side rule: dropping moves the dragged leaf by first removing it and collapsing that parent so the sibling expands, then splitting the target on the chosen side at 50/50. Dropping on the source itself, a splitter gap, or outside the workspace cancels without changing the tree. A move or swap only changes tree leaf placement and pane geometry; pane widgets and playback sessions are never recreated or reparented, and the dragged pane becomes active. Sidebar channel and new-chat drops use side zones only.
 - Adding, removing, or resizing must not restart or recreate another stream's render surface.
 - Each pane has play/pause, stop, restart, quality, disconnect, volume, mute, maximize, and full screen controls. The play and pause buttons swap based on whether the stream is playing.
 - The control bar is an overlay on the bottom edge of the pane: it is visible only while the pointer is inside that strip and hides two seconds after the pointer leaves it. An open quality list keeps it on screen. In full screen the pointer is hidden too once it is idle and the bar is not showing. The bar shows the elapsed live time of the current broadcast with seconds, refreshed on start and restart.
@@ -160,7 +174,7 @@ Model these concepts separately: `Channel` (local ID, platform, canonical URL, p
 
 - Keep the portable package self-contained: it must run without Qt, Python, FFmpeg, a Visual C++ redistributable, or `PATH` entries.
 - Use the dynamic CRT (`/MD`) and bundle the required runtime DLLs; never link `/MT`, because the Qt DLLs use the dynamic CRT.
-- Ship the pinned `yt-dlp.exe`, `ffmpeg.exe`, and libmpv DLL, and resolve them next to the executable rather than through `PATH` or the registry.
+- Ship the pinned `yt-dlp.exe`, `ffmpeg.exe`, `libmpv` DLL, `WebView2Loader.dll`, and the pinned Fixed Version WebView2 x64 runtime folder next to the executable and resolve them from the application directory rather than through `PATH`, the registry, or a system-installed WebView2 runtime.
 - Packaging is continuous: keep the package buildable at every checkpoint, and validate it on a clean Windows VM before calling a milestone done.
 
 ## Logging and diagnostics
