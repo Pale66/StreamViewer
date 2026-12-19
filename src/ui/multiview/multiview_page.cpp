@@ -4,6 +4,7 @@
 #include "core/player/player_manager.h"
 #include "core/player/player_session.h"
 #include "ui/multiview/chat_tile.h"
+#include "ui/multiview/chat_webview_pool.h"
 #include "ui/multiview/layout_view.h"
 #include "ui/multiview/pane.h"
 #include "ui/multiview/pane_widget.h"
@@ -18,6 +19,7 @@ MultiViewPage::MultiViewPage(PlayerManager& manager, const PlatformRegistry& reg
     , m_manager(manager)
     , m_registry(registry)
     , m_chatRuntime(std::make_unique<WebView2Runtime>())
+    , m_chatPool(std::make_unique<ChatWebViewPool>(*m_chatRuntime, registry))
 {
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -194,7 +196,11 @@ PaneWidget* MultiViewPage::createPane(const QString& sessionId)
 
 ChatTile* MultiViewPage::createChatPane(const QString& paneId)
 {
-    auto* pane = new ChatTile(paneId, *m_chatRuntime, m_registry, currentChatTabs(), m_layout);
+    const QList<chat_tabs::ChatTab> tabs = currentChatTabs();
+    if (m_chatPool) {
+        m_chatPool->setTabs(tabs);
+    }
+    auto* pane = new ChatTile(paneId, *m_chatPool, tabs, m_layout);
     wirePane(pane);
     return pane;
 }
@@ -233,6 +239,9 @@ void MultiViewPage::refreshChatTabs()
         return;
     }
     const QList<chat_tabs::ChatTab> tabs = currentChatTabs();
+    if (m_chatPool) {
+        m_chatPool->setTabs(tabs);
+    }
     for (Pane* pane : std::as_const(m_panes)) {
         if (auto* chat = dynamic_cast<ChatTile*>(pane)) {
             chat->setTabs(tabs);

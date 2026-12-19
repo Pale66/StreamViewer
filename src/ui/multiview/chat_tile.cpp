@@ -1,13 +1,9 @@
 #include "ui/multiview/chat_tile.h"
 
 #include "core/layout/pane_drag.h"
-#include "core/platform/chat_source.h"
-#include "core/platform/platform_adapter.h"
-#include "core/platform/platform_registry.h"
-#include "webview/webview2_runtime.h"
+#include "ui/multiview/chat_webview_pool.h"
 
 #include <QApplication>
-#include <QDesktopServices>
 #include <QDrag>
 #include <QEvent>
 #include <QHBoxLayout>
@@ -23,7 +19,6 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
-#include <functional>
 #include <utility>
 
 namespace {
@@ -135,14 +130,26 @@ QPixmap makeDragPixmap(const QString& label)
 
 } // namespace
 
-ChatTile::ChatTile(const QString& paneId, WebView2Runtime& runtime, const PlatformRegistry& registry,
+ChatTile::ChatTile(const QString& paneId, ChatWebViewPool& pool,
                    const QList<chat_tabs::ChatTab>& tabs, QWidget* parent)
     : Pane(parent)
     , m_paneId(paneId)
-    , m_runtime(runtime)
-    , m_registry(registry)
+    , m_pool(pool)
 {
     buildUi();
+
+    connect(&m_pool, &ChatWebViewPool::tileChanged, this, [this](const QString& id) {
+        if (!m_closed && id == m_paneId) {
+            updateStatus();
+        }
+    });
+    connect(&m_pool, &ChatWebViewPool::tileActivated, this, [this](const QString& id) {
+        if (!m_closed && id == m_paneId) {
+            emit activated(m_paneId);
+        }
+    });
+
+    m_pool.registerTile(m_paneId, m_content);
     setTabs(tabs);
 }
 
@@ -215,10 +222,10 @@ void ChatTile::buildUi()
 
     m_content = new QWidget(this);
     m_content->setObjectName(QStringLiteral("chatTileContent"));
+    m_content->setAttribute(Qt::WA_NativeWindow, true);
     m_content->setStyleSheet(QStringLiteral(
         "QWidget#chatTileContent { background: #0e0f12; }"
         "QLabel#chatStatus { color: #8f95a1; font-size: 14px; background: transparent; }"));
-    m_content->installEventFilter(this);
     auto* contentLayout = new QVBoxLayout(m_content);
     contentLayout->setContentsMargins(24, 24, 24, 24);
     contentLayout->setSpacing(0);
@@ -254,85 +261,9 @@ void ChatTile::setTabs(const QList<chat_tabs::ChatTab>& tabs)
     if (m_closed) {
         return;
     }
-
-    QSet<QString> wanted;
-    for (const chat_tabs::ChatTab& tab : tabs) {
-        wanted.insert(tab.sessionId);
-    }
-
-    const QStringList existing = m_views.keys();
-    for (const QString& sessionId : existing) {
-        if (!wanted.contains(sessionId)) {
-            removeView(sessionId);
-        }
-    }
-    for (auto iterator = m_errors.begin(); iterator != m_errors.end();) {
-        if (!wanted.contains(iterator.key())) {
-            iterator = m_errors.erase(iterator);
-        } else {
-            ++iterator;
-        }
-    }
-
-    for (const chat_tabs::ChatTab& tab : tabs) {
-        if (!m_views.contains(tab.sessionId)) {
-            createView(tab);
-        }
-    }
-
     m_selection.setTabs(tabs);
     updateTabBar();
     applySelection();
-}
-
-void ChatTile::createView(const chat_tabs::ChatTab& tab)
-{
-    if (m_closed || !m_content) {
-        return;
-    }
-
-    const IPlatformAdapter* adapter = m_registry.adapterForId(tab.platformId);
-    const IChatSource* source = adapter ? adapter->chatSource() : nullptr;
-    std::function<bool(const QUrl&)> allowNavigation = [source](const QUrl& url) {
-        return source && source->isAllowedChatUrl(url);
-    };
-
-    WebView2View* view = m_runtime.createView(tab.url, std::move(allowNavigation), m_content);
-    if (!view) {
-        m_errors.insert(tab.sessionId, QStringLiteral("Chat is unavailable."));
-        return;
-    }
-
-    const QString sessionId = tab.sessionId;
-    view->hide();
-    connect(view, &WebView2View::externalUrlRequested, this, [](const QUrl& url) {
-        if (url.isValid()) {
-            QDesktopServices::openUrl(url);
-        }
-    });
-    connect(view, &WebView2View::focusRequested, this, [this]() { emit activated(m_paneId); });
-    connect(view, &WebView2View::loadFailed, this, [this, sessionId](const QString& message) {
-        if (m_closed || !m_views.contains(sessionId)) {
-            return;
-        }
-        m_errors.insert(sessionId, message.isEmpty() ? QStringLiteral("Chat is unavailable.") : message);
-        applySelection();
-    });
-
-    m_views.insert(sessionId, view);
-    layoutViews();
-}
-
-void ChatTile::removeView(const QString& sessionId)
-{
-    WebView2View* view = m_views.take(sessionId);
-    m_errors.remove(sessionId);
-    if (!view) {
-        return;
-    }
-    view->closeView();
-    view->hide();
-    view->deleteLater();
 }
 
 void ChatTile::updateTabBar()
@@ -363,19 +294,7 @@ void ChatTile::applySelection()
     if (m_closed) {
         return;
     }
-
-    const QString selected = m_selection.selectedSessionId();
-    for (auto iterator = m_views.begin(); iterator != m_views.end(); ++iterator) {
-        WebView2View* view = iterator.value();
-        if (!view) {
-            continue;
-        }
-        const bool show = !m_dropPreviewActive && iterator.key() == selected
-            && !m_errors.contains(iterator.key());
-        if (view->isVisible() != show) {
-            view->setVisible(show);
-        }
-    }
+    m_pool.setTileSelection(m_paneId, m_selection.selectedSessionId());
     updateStatus();
 }
 
@@ -385,24 +304,14 @@ void ChatTile::updateStatus()
     const chat_tabs::ChatTab* selected = m_selection.selectedTab();
     if (!selected) {
         message = QStringLiteral("No open Twitch streams.\nOpen a Twitch stream to show its chat here.");
-    } else if (m_errors.contains(selected->sessionId)) {
-        message = QStringLiteral("Chat unavailable\n%1").arg(m_errors.value(selected->sessionId));
+    } else {
+        const QString error = m_pool.tileError(m_paneId);
+        if (!error.isEmpty()) {
+            message = QStringLiteral("Chat unavailable\n%1").arg(error);
+        }
     }
     m_statusLabel->setText(message);
     m_statusLabel->setVisible(!message.isEmpty());
-}
-
-void ChatTile::layoutViews()
-{
-    if (!m_content) {
-        return;
-    }
-    const QRect area = m_content->rect();
-    for (WebView2View* view : std::as_const(m_views)) {
-        if (view) {
-            view->setGeometry(area);
-        }
-    }
 }
 
 void ChatTile::prepareForClose()
@@ -412,11 +321,7 @@ void ChatTile::prepareForClose()
     }
     m_closed = true;
     m_dragPending = false;
-    for (WebView2View* view : std::as_const(m_views)) {
-        if (view) {
-            view->closeView();
-        }
-    }
+    m_pool.unregisterTile(m_paneId);
 }
 
 void ChatTile::setActive(bool active)
@@ -469,27 +374,27 @@ void ChatTile::setDropPreviewActive(bool active)
         return;
     }
     m_dropPreviewActive = active;
-    for (WebView2View* view : std::as_const(m_views)) {
-        if (view) {
-            view->setSuppressed(active);
-        }
-    }
-    applySelection();
+    m_pool.setTileSuppressed(m_paneId, active);
 }
 
-void ChatTile::resizeEvent(QResizeEvent* event)
+void ChatTile::showEvent(QShowEvent* event)
 {
-    Pane::resizeEvent(event);
-    layoutViews();
+    Pane::showEvent(event);
+    if (!m_closed) {
+        m_pool.refreshTile(m_paneId);
+    }
+}
+
+void ChatTile::hideEvent(QHideEvent* event)
+{
+    Pane::hideEvent(event);
+    if (!m_closed) {
+        m_pool.refreshTile(m_paneId);
+    }
 }
 
 bool ChatTile::eventFilter(QObject* watched, QEvent* event)
 {
-    if (watched == m_content && event->type() == QEvent::Resize) {
-        layoutViews();
-        return false;
-    }
-
     const bool dragSource = watched == m_topBar || watched == m_tabBar;
     if (!dragSource) {
         return Pane::eventFilter(watched, event);

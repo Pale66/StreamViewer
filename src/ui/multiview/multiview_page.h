@@ -10,6 +10,7 @@
 #include <memory>
 
 class ChatTile;
+class ChatWebViewPool;
 class PlayerManager;
 class PlatformRegistry;
 class LayoutView;
@@ -75,6 +76,7 @@ private:
     const PlatformRegistry& m_registry;
     LayoutView* m_layout = nullptr;
     std::unique_ptr<WebView2Runtime> m_chatRuntime;
+    std::unique_ptr<ChatWebViewPool> m_chatPool;
     QHash<QString, Pane*> m_panes;
     FocusMode m_focusMode = FocusMode::None;
     QString m_focusPane;

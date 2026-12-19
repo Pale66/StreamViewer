@@ -3,27 +3,24 @@
 #include "core/chat/chat_tabs.h"
 #include "ui/multiview/pane.h"
 
-#include <QHash>
-#include <QSet>
 #include <QString>
 
-class PlatformRegistry;
+class ChatWebViewPool;
 class QLabel;
 class QTabBar;
 class QToolButton;
 class QWidget;
-class WebView2Runtime;
-class WebView2View;
 
 // A session-only multi-view pane hosting Twitch popout chat tabs. Every open
-// Twitch stream session contributes one tab, and every tab keeps its own live
-// WebView alive even while another tab is selected.
+// Twitch stream session contributes one tab. The tile attaches the shared
+// session WebView owned by ChatWebViewPool for its selected tab; unselected
+// tabs stay live in the pool without recreating or navigating when switching.
 class ChatTile final : public Pane
 {
     Q_OBJECT
 
 public:
-    ChatTile(const QString& paneId, WebView2Runtime& runtime, const PlatformRegistry& registry,
+    ChatTile(const QString& paneId, ChatWebViewPool& pool,
              const QList<chat_tabs::ChatTab>& tabs, QWidget* parent = nullptr);
     ~ChatTile() override;
 
@@ -40,22 +37,19 @@ public:
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
-    void resizeEvent(QResizeEvent* event) override;
+    void showEvent(QShowEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
 
 private:
     void buildUi();
-    void createView(const chat_tabs::ChatTab& tab);
-    void removeView(const QString& sessionId);
     void applySelection();
-    void layoutViews();
     void updateStatus();
     void updateTabBar();
     void clearDragState();
     void startDrag();
 
     QString m_paneId;
-    WebView2Runtime& m_runtime;
-    const PlatformRegistry& m_registry;
+    ChatWebViewPool& m_pool;
     chat_tabs::Selection m_selection;
 
     QWidget* m_topBar = nullptr;
@@ -66,8 +60,6 @@ private:
     QToolButton* m_fullscreenButton = nullptr;
     QToolButton* m_closeButton = nullptr;
 
-    QHash<QString, WebView2View*> m_views;
-    QHash<QString, QString> m_errors;
     bool m_active = false;
     bool m_dragEnabled = true;
     bool m_dropPreviewActive = false;

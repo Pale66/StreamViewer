@@ -6,11 +6,11 @@
 #include <QFileInfo>
 #include <QMetaObject>
 #include <QPointer>
-#include <QResizeEvent>
 #include <QStandardPaths>
 #include <QThread>
 #include <QTimer>
 #include <QUuid>
+#include <QWidget>
 
 #include <windows.h>
 #include <objbase.h>
@@ -54,16 +54,6 @@ QUrl urlFromCoString(LPWSTR raw)
     return QUrl(text);
 }
 
-QString stringFromCoString(LPWSTR raw)
-{
-    if (!raw) {
-        return {};
-    }
-    const QString text = QString::fromWCharArray(raw);
-    CoTaskMemFree(raw);
-    return text;
-}
-
 bool isExternalWebUrl(const QUrl& url)
 {
     const QString scheme = url.scheme().toLower();
@@ -77,6 +67,33 @@ QString hresultError(const QString& action, HRESULT result)
                                                       0, 16);
 }
 
+void waitForProcesses(const std::set<unsigned long>& processIds)
+{
+    std::vector<HANDLE> processHandles;
+    for (unsigned long processId : processIds) {
+        if (HANDLE handle = OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(processId))) {
+            processHandles.push_back(handle);
+        }
+    }
+    for (int attempt = 0; attempt < 100 && !processHandles.empty(); ++attempt) {
+        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+        bool allExited = true;
+        for (HANDLE handle : processHandles) {
+            if (WaitForSingleObject(handle, 0) != WAIT_OBJECT_0) {
+                allExited = false;
+                break;
+            }
+        }
+        if (allExited) {
+            break;
+        }
+        QThread::msleep(20);
+    }
+    for (HANDLE handle : processHandles) {
+        CloseHandle(handle);
+    }
+}
+
 } // namespace
 
 struct WebView2Runtime::Impl
@@ -86,16 +103,35 @@ struct WebView2Runtime::Impl
     QString profileDir;
     ComPtr<ICoreWebView2Environment> environment;
     QList<QPointer<WebView2View>> views;
+    std::set<unsigned long> browserProcessIds;
+    QWidget* parkingHost = nullptr;
     bool comInitialized = false;
-    bool started = false;
+    bool environmentRequested = false;
+    bool environmentReady = false;
     bool shutdown = false;
     bool failed = false;
     QString error;
+    int generation = 0;
+
+    HWND parkingHwnd()
+    {
+        if (!parkingHost) {
+            parkingHost = new QWidget(nullptr, Qt::Window | Qt::FramelessWindowHint);
+            parkingHost->setObjectName(QStringLiteral("webView2ParkingHost"));
+            parkingHost->setAttribute(Qt::WA_QuitOnClose, false);
+            parkingHost->setAttribute(Qt::WA_ShowWithoutActivating, true);
+            parkingHost->resize(1, 1);
+            parkingHost->winId();
+        }
+        return reinterpret_cast<HWND>(parkingHost->winId());
+    }
 
     void fail(const QString& message)
     {
         failed = true;
         error = message;
+        environmentRequested = false;
+        environmentReady = false;
         emit q->failed(message);
     }
 };
@@ -105,6 +141,8 @@ struct WebView2View::Impl
     QPointer<WebView2Runtime> runtime = nullptr;
     QUrl initialUrl;
     std::function<bool(const QUrl&)> allowNavigation;
+    QPointer<QWidget> host;
+    QMetaObject::Connection hostDestroyedConnection;
     ComPtr<ICoreWebView2Controller> controller;
     ComPtr<ICoreWebView2> webView;
     ComPtr<ICoreWebView2_4> webView4;
@@ -134,6 +172,7 @@ struct WebView2View::Impl
     bool gotFocusRegistered = false;
 
     bool suppressed = false;
+    bool shown = false;
     bool closed = false;
     bool controllerRequested = false;
     bool ready = false;
@@ -197,61 +236,95 @@ QString WebView2Runtime::errorString() const
     return m_impl->error;
 }
 
+void WebView2Runtime::startEnvironment()
+{
+    if (m_impl->shutdown || m_impl->failed || m_impl->environmentReady || m_impl->environmentRequested) {
+        return;
+    }
+    m_impl->environmentRequested = true;
+
+    if (m_impl->runtimeFolder.isEmpty()
+        || !QFileInfo::exists(m_impl->runtimeFolder + QStringLiteral("/msedgewebview2.exe"))) {
+        m_impl->fail(QStringLiteral("The bundled WebView2 runtime was not found."));
+        return;
+    }
+
+    if (m_impl->profileDir.isEmpty()) {
+        const QString base = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
+        m_impl->profileDir = QDir(base).filePath(
+            QStringLiteral("StreamViewer/webview2-%1").arg(
+                QUuid::createUuid().toString(QUuid::WithoutBraces)));
+    }
+    if (!QDir().mkpath(m_impl->profileDir)) {
+        m_impl->fail(QStringLiteral("Could not create the temporary WebView2 profile directory."));
+        return;
+    }
+
+    if (!m_impl->comInitialized) {
+        const HRESULT comResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        m_impl->comInitialized = SUCCEEDED(comResult);
+    }
+
+    const int generation = m_impl->generation;
+    const std::wstring runtimeWide = QDir::toNativeSeparators(m_impl->runtimeFolder).toStdWString();
+    const std::wstring profileWide = QDir::toNativeSeparators(m_impl->profileDir).toStdWString();
+    QPointer<WebView2Runtime> self(this);
+    auto handler = Microsoft::WRL::Callback<
+        ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
+        [self, generation](HRESULT result, ICoreWebView2Environment* environment) -> HRESULT {
+            if (!self) {
+                return S_OK;
+            }
+            Impl& impl = *self->m_impl;
+            if (impl.shutdown || generation != impl.generation) {
+                return S_OK;
+            }
+            impl.environmentRequested = false;
+            if (FAILED(result) || !environment) {
+                impl.fail(hresultError(QStringLiteral("WebView2 environment creation failed"), result));
+                return S_OK;
+            }
+            impl.environment = environment;
+            impl.environmentReady = true;
+            emit self->environmentReady();
+            return S_OK;
+        });
+    const HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(
+        runtimeWide.c_str(), profileWide.c_str(), nullptr, handler.Get());
+    if (FAILED(hr)) {
+        m_impl->fail(hresultError(QStringLiteral("Could not start the bundled WebView2 runtime"), hr));
+    }
+}
+
 WebView2View* WebView2Runtime::createView(const QUrl& initialUrl,
-                                          std::function<bool(const QUrl&)> allowNavigation,
-                                          QWidget* parent)
+                                          std::function<bool(const QUrl&)> allowNavigation)
 {
     if (m_impl->shutdown) {
         return nullptr;
     }
+    startEnvironment();
+    return new WebView2View(*this, initialUrl, std::move(allowNavigation));
+}
 
-    if (!m_impl->started) {
-        m_impl->started = true;
-        if (m_impl->runtimeFolder.isEmpty()
-            || !QFileInfo::exists(m_impl->runtimeFolder + QStringLiteral("/msedgewebview2.exe"))) {
-            m_impl->fail(QStringLiteral("The bundled WebView2 runtime was not found."));
-        } else {
-            const QString base = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
-            m_impl->profileDir = QDir(base).filePath(
-                QStringLiteral("StreamViewer/webview2-%1").arg(
-                    QUuid::createUuid().toString(QUuid::WithoutBraces)));
-            if (!QDir().mkpath(m_impl->profileDir)) {
-                m_impl->fail(QStringLiteral("Could not create the temporary WebView2 profile directory."));
-            } else {
-                const HRESULT comResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-                m_impl->comInitialized = SUCCEEDED(comResult);
-                const std::wstring runtimeWide = QDir::toNativeSeparators(m_impl->runtimeFolder).toStdWString();
-                const std::wstring profileWide = QDir::toNativeSeparators(m_impl->profileDir).toStdWString();
-                QPointer<WebView2Runtime> self(this);
-                auto handler = Microsoft::WRL::Callback<
-                    ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
-                    [self](HRESULT result, ICoreWebView2Environment* environment) -> HRESULT {
-                        if (!self) {
-                            return S_OK;
-                        }
-                        Impl& impl = *self->m_impl;
-                        if (FAILED(result) || !environment) {
-                            impl.fail(hresultError(QStringLiteral("WebView2 environment creation failed"), result));
-                            return S_OK;
-                        }
-                        if (impl.shutdown) {
-                            return S_OK;
-                        }
-                        impl.environment = environment;
-                        emit self->environmentReady();
-                        return S_OK;
-                    });
-                const HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(
-                    runtimeWide.c_str(), profileWide.c_str(), nullptr, handler.Get());
-                if (FAILED(hr)) {
-                    m_impl->fail(hresultError(QStringLiteral("Could not start the bundled WebView2 runtime"), hr));
-                }
-            }
+void WebView2Runtime::releaseEnvironment()
+{
+    if (m_impl->shutdown) {
+        return;
+    }
+    ++m_impl->generation;
+    m_impl->environmentRequested = false;
+
+    const QList<QPointer<WebView2View>> views = m_impl->views;
+    for (const QPointer<WebView2View>& view : views) {
+        if (view) {
+            view->closeView();
         }
     }
 
-    auto* view = new WebView2View(*this, initialUrl, std::move(allowNavigation), parent);
-    return view;
+    m_impl->environment.Reset();
+    m_impl->environmentReady = false;
+    waitForProcesses(m_impl->browserProcessIds);
+    m_impl->browserProcessIds.clear();
 }
 
 void WebView2Runtime::shutdown()
@@ -259,56 +332,13 @@ void WebView2Runtime::shutdown()
     if (m_impl->shutdown) {
         return;
     }
+    releaseEnvironment();
     m_impl->shutdown = true;
-
-    const QList<QPointer<WebView2View>> views = m_impl->views;
-    m_impl->views.clear();
-
-    std::set<unsigned long> browserProcessIds;
-    for (const QPointer<WebView2View>& view : views) {
-        if (!view || !view->m_impl || !view->m_impl->webView) {
-            continue;
-        }
-        UINT32 processId = 0;
-        if (SUCCEEDED(view->m_impl->webView->get_BrowserProcessId(&processId)) && processId != 0) {
-            browserProcessIds.insert(static_cast<unsigned long>(processId));
-        }
-    }
-
-    for (const QPointer<WebView2View>& view : views) {
-        if (view) {
-            view->closeView();
-        }
-    }
-    m_impl->environment.Reset();
+    ++m_impl->generation;
 
     // The fixed-version browser process exits shortly after its last controller
-    // and environment are released. Give it a bounded chance to exit before
-    // deleting the ephemeral profile so no process or profile is left behind.
-    std::vector<HANDLE> processHandles;
-    for (unsigned long processId : browserProcessIds) {
-        if (HANDLE handle = OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(processId))) {
-            processHandles.push_back(handle);
-        }
-    }
-    for (int attempt = 0; attempt < 100 && !processHandles.empty(); ++attempt) {
-        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
-        bool allExited = true;
-        for (HANDLE handle : processHandles) {
-            if (WaitForSingleObject(handle, 0) != WAIT_OBJECT_0) {
-                allExited = false;
-                break;
-            }
-        }
-        if (allExited) {
-            break;
-        }
-        QThread::msleep(20);
-    }
-    for (HANDLE handle : processHandles) {
-        CloseHandle(handle);
-    }
-
+    // and environment are released. releaseEnvironment() already gave it a
+    // bounded chance to exit before the ephemeral profile is removed.
     if (!m_impl->profileDir.isEmpty()) {
         bool removed = false;
         for (int attempt = 0; attempt < 50; ++attempt) {
@@ -327,6 +357,11 @@ void WebView2Runtime::shutdown()
         m_impl->profileDir.clear();
     }
 
+    if (m_impl->parkingHost) {
+        delete m_impl->parkingHost;
+        m_impl->parkingHost = nullptr;
+    }
+
     if (m_impl->comInitialized) {
         CoUninitialize();
         m_impl->comInitialized = false;
@@ -334,25 +369,15 @@ void WebView2Runtime::shutdown()
 }
 
 WebView2View::WebView2View(WebView2Runtime& runtime, const QUrl& initialUrl,
-                           std::function<bool(const QUrl&)> allowNavigation, QWidget* parent)
-    : QWidget(parent)
+                           std::function<bool(const QUrl&)> allowNavigation, QObject* parent)
+    : QObject(parent)
     , m_impl(std::make_unique<Impl>())
 {
     m_impl->runtime = &runtime;
     m_impl->initialUrl = initialUrl;
     m_impl->allowNavigation = std::move(allowNavigation);
 
-    setObjectName(QStringLiteral("chatWebView"));
-    setAttribute(Qt::WA_NativeWindow, true);
-    setAttribute(Qt::WA_NoSystemBackground, true);
-    setAutoFillBackground(true);
-    setFocusPolicy(Qt::StrongFocus);
-    setStyleSheet(QStringLiteral("QWidget#chatWebView { background: #0e0f12; }"));
-
-    if (runtime.m_impl) {
-        runtime.m_impl->views.append(this);
-    }
-
+    runtime.m_impl->views.append(this);
     connect(&runtime, &WebView2Runtime::failed, this, [this](const QString& message) {
         if (!m_impl->closed) {
             emit loadFailed(message);
@@ -371,16 +396,13 @@ WebView2View::WebView2View(WebView2Runtime& runtime, const QUrl& initialUrl,
                 emit self->loadFailed(self->m_impl->runtime->errorString());
             }
         });
-    } else if (runtime.m_impl && runtime.m_impl->environment) {
+    } else if (runtime.m_impl->environmentReady) {
         QTimer::singleShot(0, this, [this]() {
             if (!m_impl->closed) {
                 attachEnvironment();
             }
         });
     }
-
-    // Force native handle creation so WebView2 can parent its child window now.
-    winId();
 }
 
 WebView2View::~WebView2View()
@@ -396,12 +418,102 @@ bool WebView2View::isReady() const
     return m_impl->ready;
 }
 
+void WebView2View::attachTo(QWidget* host)
+{
+    if (m_impl->closed) {
+        return;
+    }
+    if (!host) {
+        detach();
+        return;
+    }
+    if (m_impl->host == host) {
+        if (m_impl->controller) {
+            m_impl->controller->put_ParentWindow(reinterpret_cast<HWND>(host->winId()));
+        }
+        refresh();
+        return;
+    }
+
+    if (m_impl->controller) {
+        m_impl->controller->put_IsVisible(FALSE);
+    }
+    if (m_impl->host) {
+        m_impl->host->removeEventFilter(this);
+        disconnect(m_impl->hostDestroyedConnection);
+    }
+    m_impl->host = host;
+    host->installEventFilter(this);
+    m_impl->hostDestroyedConnection = connect(host, &QObject::destroyed, this, [this]() {
+        m_impl->host.clear();
+        m_impl->hostDestroyedConnection = {};
+        if (!m_impl->closed && m_impl->controller) {
+            m_impl->controller->put_IsVisible(FALSE);
+            if (m_impl->runtime && m_impl->runtime->m_impl) {
+                const HWND parking = m_impl->runtime->m_impl->parkingHwnd();
+                if (parking) {
+                    m_impl->controller->put_ParentWindow(parking);
+                }
+            }
+        }
+    });
+
+    if (m_impl->controller) {
+        m_impl->controller->put_ParentWindow(reinterpret_cast<HWND>(host->winId()));
+        syncBounds();
+        updateVisibility();
+    }
+}
+
+void WebView2View::detach()
+{
+    if (m_impl->host) {
+        m_impl->host->removeEventFilter(this);
+        disconnect(m_impl->hostDestroyedConnection);
+        m_impl->hostDestroyedConnection = {};
+        m_impl->host.clear();
+    }
+    m_impl->shown = false;
+    m_impl->suppressed = false;
+    if (!m_impl->closed && m_impl->controller) {
+        m_impl->controller->put_IsVisible(FALSE);
+        if (m_impl->runtime && m_impl->runtime->m_impl) {
+            const HWND parking = m_impl->runtime->m_impl->parkingHwnd();
+            if (parking) {
+                m_impl->controller->put_ParentWindow(parking);
+                RECT bounds{};
+                m_impl->controller->put_Bounds(bounds);
+            }
+        }
+    }
+}
+
+void WebView2View::setShown(bool shown)
+{
+    if (m_impl->shown == shown) {
+        return;
+    }
+    m_impl->shown = shown;
+    updateVisibility();
+}
+
 void WebView2View::setSuppressed(bool suppressed)
 {
     if (m_impl->suppressed == suppressed) {
         return;
     }
     m_impl->suppressed = suppressed;
+    updateVisibility();
+}
+
+void WebView2View::refresh()
+{
+    if (m_impl->closed) {
+        return;
+    }
+    if (m_impl->host && m_impl->controller) {
+        syncBounds();
+    }
     updateVisibility();
 }
 
@@ -412,8 +524,18 @@ void WebView2View::closeView()
     }
     m_impl->closed = true;
     m_impl->ready = false;
+    m_impl->shown = false;
+    m_impl->suppressed = false;
+
+    if (m_impl->host) {
+        m_impl->host->removeEventFilter(this);
+        disconnect(m_impl->hostDestroyedConnection);
+        m_impl->hostDestroyedConnection = {};
+        m_impl->host.clear();
+    }
     m_impl->removeEvents();
     if (m_impl->controller) {
+        m_impl->controller->put_IsVisible(FALSE);
         m_impl->controller->Close();
     }
     m_impl->webView.Reset();
@@ -430,6 +552,33 @@ void WebView2View::closeView()
     }
 }
 
+bool WebView2View::eventFilter(QObject* watched, QEvent* event)
+{
+    if (watched == m_impl->host) {
+        switch (event->type()) {
+        case QEvent::Resize:
+            syncBounds();
+            return false;
+        case QEvent::Show:
+        case QEvent::Hide:
+        case QEvent::Move:
+            updateVisibility();
+            return false;
+        case QEvent::WinIdChange:
+            if (!m_impl->closed && m_impl->host && m_impl->controller) {
+                m_impl->controller->put_IsVisible(FALSE);
+                m_impl->controller->put_ParentWindow(reinterpret_cast<HWND>(m_impl->host->winId()));
+                syncBounds();
+                updateVisibility();
+            }
+            return false;
+        default:
+            break;
+        }
+    }
+    return QObject::eventFilter(watched, event);
+}
+
 void WebView2View::attachEnvironment()
 {
     if (m_impl->closed || m_impl->controllerRequested) {
@@ -441,7 +590,11 @@ void WebView2View::attachEnvironment()
     m_impl->controllerRequested = true;
 
     ComPtr<ICoreWebView2Environment> environment = m_impl->runtime->m_impl->environment;
-    const HWND parentWindow = reinterpret_cast<HWND>(winId());
+    const HWND parentWindow = m_impl->runtime->m_impl->parkingHwnd();
+    if (!parentWindow) {
+        emit loadFailed(QStringLiteral("Could not create the chat view."));
+        return;
+    }
     QPointer<WebView2View> self(this);
     auto handler = Microsoft::WRL::Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
         [self](HRESULT result, ICoreWebView2Controller* controller) -> HRESULT {
@@ -478,6 +631,12 @@ void WebView2View::attachController(void* rawController)
         return;
     }
     impl.webView.As(&impl.webView4);
+
+    UINT32 processId = 0;
+    if (SUCCEEDED(impl.webView->get_BrowserProcessId(&processId)) && processId != 0
+        && impl.runtime && impl.runtime->m_impl) {
+        impl.runtime->m_impl->browserProcessIds.insert(static_cast<unsigned long>(processId));
+    }
 
     ComPtr<ICoreWebView2Settings> settings;
     if (SUCCEEDED(impl.webView->get_Settings(&settings)) && settings) {
@@ -586,26 +745,33 @@ void WebView2View::attachController(void* rawController)
         impl.gotFocusRegistered = true;
     }
 
-    syncBounds();
-    updateVisibility();
+    if (impl.host) {
+        impl.controller->put_IsVisible(FALSE);
+        impl.controller->put_ParentWindow(reinterpret_cast<HWND>(impl.host->winId()));
+        syncBounds();
+    } else if (impl.runtime && impl.runtime->m_impl) {
+        impl.controller->put_ParentWindow(impl.runtime->m_impl->parkingHwnd());
+    }
+
     if (impl.initialUrl.isValid()) {
         const std::wstring url = impl.initialUrl.toString().toStdWString();
         impl.webView->Navigate(url.c_str());
     }
     impl.ready = true;
+    updateVisibility();
 }
 
 void WebView2View::syncBounds()
 {
-    if (!m_impl->controller) {
+    if (!m_impl->controller || !m_impl->host) {
         return;
     }
-    const qreal scale = devicePixelRatioF() > 0.0 ? devicePixelRatioF() : 1.0;
+    const qreal scale = m_impl->host->devicePixelRatioF() > 0.0 ? m_impl->host->devicePixelRatioF() : 1.0;
     RECT bounds{};
     bounds.left = 0;
     bounds.top = 0;
-    bounds.right = qMax(0, static_cast<LONG>(std::lround(width() * scale)));
-    bounds.bottom = qMax(0, static_cast<LONG>(std::lround(height() * scale)));
+    bounds.right = qMax(0, static_cast<LONG>(std::lround(m_impl->host->width() * scale)));
+    bounds.bottom = qMax(0, static_cast<LONG>(std::lround(m_impl->host->height() * scale)));
     m_impl->controller->put_Bounds(bounds);
 }
 
@@ -614,28 +780,13 @@ void WebView2View::updateVisibility()
     if (!m_impl->controller || m_impl->closed) {
         return;
     }
-    const BOOL visible = (isVisible() && !m_impl->suppressed) ? TRUE : FALSE;
-    m_impl->controller->put_IsVisible(visible);
+    const bool visible = m_impl->shown && !m_impl->suppressed && m_impl->host
+        && m_impl->host->isVisible();
     if (visible) {
         syncBounds();
+    }
+    m_impl->controller->put_IsVisible(visible ? TRUE : FALSE);
+    if (visible) {
         m_impl->controller->NotifyParentWindowPositionChanged();
     }
-}
-
-void WebView2View::resizeEvent(QResizeEvent* event)
-{
-    QWidget::resizeEvent(event);
-    syncBounds();
-}
-
-void WebView2View::showEvent(QShowEvent* event)
-{
-    QWidget::showEvent(event);
-    updateVisibility();
-}
-
-void WebView2View::hideEvent(QHideEvent* event)
-{
-    QWidget::hideEvent(event);
-    updateVisibility();
 }
