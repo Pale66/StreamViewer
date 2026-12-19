@@ -57,6 +57,9 @@ private:
     QSpinBox* m_previewEveryN = nullptr;
     QSpinBox* m_previewConcurrency = nullptr;
     QSpinBox* m_previewResolveTtl = nullptr;
+    QCheckBox* m_previewTwitch = nullptr;
+    QCheckBox* m_previewKick = nullptr;
+    QCheckBox* m_previewYouTube = nullptr;
     QSpinBox* m_statusInterval = nullptr;
     QLineEdit* m_ytdlpPath = nullptr;
     QLineEdit* m_ffmpegPath = nullptr;

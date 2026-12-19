@@ -6,6 +6,7 @@
 #include <QHash>
 #include <QImage>
 #include <QObject>
+#include <QSet>
 #include <QString>
 
 class ProcessRunner;
@@ -48,6 +49,10 @@ public:
     void setEveryNStatusChecks(int checks);
     void setConcurrency(int concurrency);
     void setResolveTtlMinutes(int minutes);
+    // Per-platform killswitch. Disabling a platform cancels its in-flight
+    // preview work and suppresses any further resolve or capture requests.
+    void setPlatformEnabled(const QString& platformId, bool enabled);
+    bool platformEnabled(const QString& platformId) const;
 
 signals:
     // Emitted for a successful capture. The browser keeps the last good image
@@ -104,4 +109,5 @@ private:
     int m_everyNStatusChecks = 5;
     int m_concurrency = 3;
     int m_resolveTtlMinutes = 3;
+    QSet<QString> m_disabledPlatforms;
 };

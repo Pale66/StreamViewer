@@ -201,6 +201,9 @@ void PreviewService::recordStatusCheck(qint64 channelId, bool online)
     if (!entry.channel.online) {
         return;
     }
+    if (!platformEnabled(entry.channel.platformId)) {
+        return;
+    }
 
     ++entry.onlineChecks;
     if (entry.stage != Stage::Idle) {
@@ -232,6 +235,38 @@ void PreviewService::setResolveTtlMinutes(int minutes)
     m_resolveTtlMinutes = qBound(1, minutes, 60);
 }
 
+void PreviewService::setPlatformEnabled(const QString& platformId, bool enabled)
+{
+    const QString key = platformId.trimmed().toLower();
+    if (key.isEmpty()) {
+        return;
+    }
+
+    if (enabled) {
+        m_disabledPlatforms.remove(key);
+        if (m_active) {
+            pump();
+        }
+        return;
+    }
+
+    m_disabledPlatforms.insert(key);
+    for (Entry& entry : m_entries) {
+        if (entry.channel.platformId.trimmed().toLower() != key) {
+            continue;
+        }
+        cancelEntry(entry);
+        entry.pending = false;
+        entry.retryOnNextStatusCheck = false;
+        entry.onlineChecks = 0;
+    }
+}
+
+bool PreviewService::platformEnabled(const QString& platformId) const
+{
+    return !m_disabledPlatforms.contains(platformId.trimmed().toLower());
+}
+
 void PreviewService::pump()
 {
     if (!m_active) {
@@ -249,6 +284,11 @@ void PreviewService::pump()
             continue;
         }
         if (!entry.channel.online || !entry.pending) {
+            continue;
+        }
+        if (!platformEnabled(entry.channel.platformId)) {
+            entry.pending = false;
+            entry.retryOnNextStatusCheck = false;
             continue;
         }
         if (running >= m_concurrency) {

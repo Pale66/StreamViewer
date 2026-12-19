@@ -66,18 +66,20 @@ private:
 class FakePreviewAdapter final : public IPlatformAdapter
 {
 public:
-    explicit FakePreviewAdapter(QString thumbnail)
-        : m_thumbnail(std::move(thumbnail))
+    FakePreviewAdapter(QString id, QString thumbnail)
+        : m_id(std::move(id))
+        , m_thumbnail(std::move(thumbnail))
     {
     }
 
-    QString id() const override { return QStringLiteral("fake"); }
+    QString id() const override { return m_id; }
     QString displayName() const override { return QStringLiteral("Fake"); }
     bool matches(const QUrl&) const override { return false; }
     std::optional<ChannelUrl> parse(const QString&) const override { return std::nullopt; }
     QString thumbnailUrl(const QString&) const override { return m_thumbnail; }
 
 private:
+    QString m_id;
     QString m_thumbnail;
 };
 
@@ -92,11 +94,11 @@ QByteArray pngBytes()
     return bytes;
 }
 
-Channel makeChannel(qint64 id, bool online)
+Channel makeChannel(qint64 id, bool online, const QString& platformId = QStringLiteral("fake"))
 {
     Channel channel;
     channel.id = id;
-    channel.platformId = QStringLiteral("fake");
+    channel.platformId = platformId;
     channel.platformChannelId = QStringLiteral("chan");
     channel.canonicalUrl = QStringLiteral("https://example.test/@chan");
     channel.probeUrl = QStringLiteral("https://example.test/@chan/live");
@@ -115,6 +117,7 @@ private slots:
     void dueAfterStatusCheck();
     void resolutionUsesProbeUrl();
     void previewFollowsOnlineChecks();
+    void platformEnabledCanBeDisabled();
 };
 
 void PreviewTest::dueAfterStatusCheck()
@@ -145,7 +148,7 @@ void PreviewTest::previewFollowsOnlineChecks()
     ImageServer server(image);
 
     PlatformRegistry registry;
-    registry.registerAdapter(std::make_unique<FakePreviewAdapter>(server.url()));
+    registry.registerAdapter(std::make_unique<FakePreviewAdapter>(QStringLiteral("fake"), server.url()));
 
     ProcessRunner runner;
     QNetworkAccessManager network;
@@ -208,6 +211,53 @@ void PreviewTest::previewFollowsOnlineChecks()
     service.setActive(true);
     QTRY_COMPARE(ready.count(), 4);
     QCOMPARE(server.hits, 4);
+}
+
+void PreviewTest::platformEnabledCanBeDisabled()
+{
+    const QByteArray image = pngBytes();
+    QVERIFY(!image.isEmpty());
+    ImageServer server(image);
+
+    PlatformRegistry registry;
+    registry.registerAdapter(std::make_unique<FakePreviewAdapter>(QStringLiteral("fake"), server.url()));
+    registry.registerAdapter(std::make_unique<FakePreviewAdapter>(QStringLiteral("other"), server.url()));
+
+    ProcessRunner runner;
+    QNetworkAccessManager network;
+    PreviewService service(runner, registry, network, QStringLiteral("C:/missing/yt-dlp.exe"),
+                           QStringLiteral("C:/missing/ffmpeg.exe"), QString());
+    service.setPlatformEnabled(QStringLiteral(" FAKE "), false);
+    QVERIFY(!service.platformEnabled(QStringLiteral("fake")));
+    QVERIFY(service.platformEnabled(QStringLiteral("other")));
+
+    QSignalSpy ready(&service, &PreviewService::previewReady);
+    const Channel fake = makeChannel(1, true, QStringLiteral("fake"));
+    const Channel other = makeChannel(2, true, QStringLiteral("other"));
+    service.setChannels({fake, other});
+    service.setActive(true);
+
+    service.recordStatusCheck(fake.id, true);
+    service.recordStatusCheck(fake.id, true);
+    service.recordStatusCheck(other.id, true);
+    QTRY_COMPARE(ready.count(), 1);
+    QCOMPARE(ready.first().at(0).toLongLong(), other.id);
+    QCOMPARE(server.hits, 1);
+
+    // Repeated checks and reactivation never fetch a disabled platform.
+    service.setActive(false);
+    service.setActive(true);
+    service.recordStatusCheck(fake.id, true);
+    QTest::qWait(50);
+    QCOMPARE(ready.count(), 1);
+    QCOMPARE(server.hits, 1);
+
+    // Enabling the platform again resumes fetching on the next online check.
+    service.setPlatformEnabled(QStringLiteral("fake"), true);
+    service.recordStatusCheck(fake.id, true);
+    QTRY_COMPARE(ready.count(), 2);
+    QCOMPARE(ready.last().at(0).toLongLong(), fake.id);
+    QCOMPARE(server.hits, 2);
 }
 
 QTEST_GUILESS_MAIN(PreviewTest)

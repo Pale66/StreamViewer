@@ -65,6 +65,9 @@ bool Application::initialize(QString* error)
     m_previewService.setEveryNStatusChecks(m_config.preview.everyNStatusChecks);
     m_previewService.setConcurrency(m_config.preview.concurrency);
     m_previewService.setResolveTtlMinutes(m_config.preview.resolveTtlMinutes);
+    m_previewService.setPlatformEnabled(QStringLiteral("twitch"), m_config.preview.twitchEnabled);
+    m_previewService.setPlatformEnabled(QStringLiteral("kick"), m_config.preview.kickEnabled);
+    m_previewService.setPlatformEnabled(QStringLiteral("youtube"), m_config.preview.youtubeEnabled);
 
     m_window = std::make_unique<MainWindow>(m_config, m_settingsStore, m_registry, m_catalog, m_playerManager,
                                             m_statusService, m_avatarService, m_previewService);

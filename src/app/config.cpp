@@ -29,6 +29,25 @@ QString normalizedString(const QHash<QString, QString>& values, const QString& k
     return values.value(key).trimmed();
 }
 
+bool boolValue(const QHash<QString, QString>& values, const QString& key, bool fallback)
+{
+    const QString raw = values.value(key).trimmed().toLower();
+    if (raw == QStringLiteral("true") || raw == QStringLiteral("1") || raw == QStringLiteral("yes")
+        || raw == QStringLiteral("on")) {
+        return true;
+    }
+    if (raw == QStringLiteral("false") || raw == QStringLiteral("0") || raw == QStringLiteral("no")
+        || raw == QStringLiteral("off")) {
+        return false;
+    }
+    return fallback;
+}
+
+QString boolString(bool value)
+{
+    return value ? QStringLiteral("true") : QStringLiteral("false");
+}
+
 } // namespace
 
 QString Config::appDataDir()
@@ -89,6 +108,9 @@ Config Config::fromValues(const QHash<QString, QString>& values)
                                                    5, 1, 3600);
     config.preview.concurrency = clampedInt(values, QStringLiteral("preview/concurrency"), 3, 1, 8);
     config.preview.resolveTtlMinutes = clampedInt(values, QStringLiteral("preview/resolve_ttl_minutes"), 3, 1, 60);
+    config.preview.twitchEnabled = boolValue(values, QStringLiteral("preview/twitch_enabled"), true);
+    config.preview.kickEnabled = boolValue(values, QStringLiteral("preview/kick_enabled"), true);
+    config.preview.youtubeEnabled = boolValue(values, QStringLiteral("preview/youtube_enabled"), true);
     config.status.intervalSeconds = clampedInt(values, QStringLiteral("status/interval_seconds"), 60, 5, 3600);
     config.media.ytdlpPath = normalizedString(values, QStringLiteral("media/ytdlp_path"));
     config.media.ffmpegPath = normalizedString(values, QStringLiteral("media/ffmpeg_path"));
@@ -122,6 +144,9 @@ QHash<QString, QString> Config::toValues(const Config& config)
                   QString::number(qBound(1, config.preview.concurrency, 8)));
     values.insert(QStringLiteral("preview/resolve_ttl_minutes"),
                   QString::number(qBound(1, config.preview.resolveTtlMinutes, 60)));
+    values.insert(QStringLiteral("preview/twitch_enabled"), boolString(config.preview.twitchEnabled));
+    values.insert(QStringLiteral("preview/kick_enabled"), boolString(config.preview.kickEnabled));
+    values.insert(QStringLiteral("preview/youtube_enabled"), boolString(config.preview.youtubeEnabled));
     values.insert(QStringLiteral("status/interval_seconds"),
                   QString::number(qBound(5, config.status.intervalSeconds, 3600)));
     values.insert(QStringLiteral("media/ytdlp_path"), config.media.ytdlpPath.trimmed());

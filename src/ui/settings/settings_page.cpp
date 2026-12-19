@@ -177,6 +177,18 @@ SettingsPage::SettingsPage(SettingsStore& settingsStore, const Config& initialCo
     addField(previewForm, QStringLiteral("resolve_ttl_minutes"), m_previewResolveTtl,
              QStringLiteral("How long a resolved preview source is cached, in minutes."),
              QStringLiteral("1-60 min"));
+    m_previewTwitch = new QCheckBox(QStringLiteral("Fetch and update previews"));
+    addField(previewForm, QStringLiteral("twitch_enabled"), m_previewTwitch,
+             QStringLiteral("Disable to stop resolving and capturing Twitch previews. "
+                            "Online tiles keep the avatar or placeholder instead."));
+    m_previewKick = new QCheckBox(QStringLiteral("Fetch and update previews"));
+    addField(previewForm, QStringLiteral("kick_enabled"), m_previewKick,
+             QStringLiteral("Disable to stop resolving and capturing Kick previews. "
+                            "Online tiles keep the avatar or placeholder instead."));
+    m_previewYouTube = new QCheckBox(QStringLiteral("Fetch and update previews"));
+    addField(previewForm, QStringLiteral("youtube_enabled"), m_previewYouTube,
+             QStringLiteral("Disable to stop resolving and capturing YouTube previews. "
+                            "Online tiles keep the avatar or placeholder instead."));
 
     // [status]
     QFormLayout* statusForm = addSection(sections, QStringLiteral("[status]"));
@@ -446,6 +458,9 @@ void SettingsPage::populate(const Config& config)
     m_previewEveryN->setValue(config.preview.everyNStatusChecks);
     m_previewConcurrency->setValue(config.preview.concurrency);
     m_previewResolveTtl->setValue(config.preview.resolveTtlMinutes);
+    m_previewTwitch->setChecked(config.preview.twitchEnabled);
+    m_previewKick->setChecked(config.preview.kickEnabled);
+    m_previewYouTube->setChecked(config.preview.youtubeEnabled);
     m_statusInterval->setValue(config.status.intervalSeconds);
     m_ytdlpPath->setText(config.media.ytdlpPath);
     m_ffmpegPath->setText(config.media.ffmpegPath);
@@ -485,6 +500,9 @@ Config SettingsPage::collect() const
     config.preview.everyNStatusChecks = m_previewEveryN->value();
     config.preview.concurrency = m_previewConcurrency->value();
     config.preview.resolveTtlMinutes = m_previewResolveTtl->value();
+    config.preview.twitchEnabled = m_previewTwitch->isChecked();
+    config.preview.kickEnabled = m_previewKick->isChecked();
+    config.preview.youtubeEnabled = m_previewYouTube->isChecked();
     config.status.intervalSeconds = m_statusInterval->value();
     config.media.ytdlpPath = m_ytdlpPath->text();
     config.media.ffmpegPath = m_ffmpegPath->text();

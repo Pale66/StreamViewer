@@ -22,6 +22,9 @@ public:
         int everyNStatusChecks = 5;
         int concurrency = 3;
         int resolveTtlMinutes = 3;
+        bool twitchEnabled = true;
+        bool kickEnabled = true;
+        bool youtubeEnabled = true;
     };
     struct Status {
         int intervalSeconds = 60;

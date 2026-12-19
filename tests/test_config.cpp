@@ -113,6 +113,9 @@ void ConfigTest::seedsDefaultsInEmptyDatabase()
     QCOMPARE(config.preview.everyNStatusChecks, 5);
     QCOMPARE(config.preview.concurrency, 3);
     QCOMPARE(config.preview.resolveTtlMinutes, 3);
+    QVERIFY(config.preview.twitchEnabled);
+    QVERIFY(config.preview.kickEnabled);
+    QVERIFY(config.preview.youtubeEnabled);
     QCOMPARE(config.status.intervalSeconds, 60);
     QCOMPARE(config.playback.defaultQuality, QStringLiteral("best"));
     QCOMPARE(config.playback.staleUrlMinutes, 10);
@@ -153,6 +156,9 @@ void ConfigTest::readsAndWritesStoredValues()
     expected.preview.everyNStatusChecks = 7;
     expected.preview.concurrency = 2;
     expected.preview.resolveTtlMinutes = 5;
+    expected.preview.twitchEnabled = false;
+    expected.preview.kickEnabled = true;
+    expected.preview.youtubeEnabled = false;
     expected.status.intervalSeconds = 90;
     expected.media.ytdlpPath = QStringLiteral("C:/tools/yt-dlp.exe");
     expected.media.ffmpegPath = QStringLiteral("C:/tools/ffmpeg.exe");
@@ -174,6 +180,9 @@ void ConfigTest::readsAndWritesStoredValues()
     QCOMPARE(loaded.preview.everyNStatusChecks, 7);
     QCOMPARE(loaded.preview.concurrency, 2);
     QCOMPARE(loaded.preview.resolveTtlMinutes, 5);
+    QVERIFY(!loaded.preview.twitchEnabled);
+    QVERIFY(loaded.preview.kickEnabled);
+    QVERIFY(!loaded.preview.youtubeEnabled);
     QCOMPARE(loaded.status.intervalSeconds, 90);
     QCOMPARE(loaded.media.ytdlpPath, QStringLiteral("C:/tools/yt-dlp.exe"));
     QCOMPARE(loaded.media.ffmpegPath, QStringLiteral("C:/tools/ffmpeg.exe"));
@@ -196,6 +205,9 @@ void ConfigTest::clampsAndNormalizesValues()
     values.insert(QStringLiteral("preview/every_n_status_checks"), QStringLiteral("0"));
     values.insert(QStringLiteral("preview/concurrency"), QStringLiteral("0"));
     values.insert(QStringLiteral("preview/resolve_ttl_minutes"), QStringLiteral("1000"));
+    values.insert(QStringLiteral("preview/twitch_enabled"), QStringLiteral("0"));
+    values.insert(QStringLiteral("preview/kick_enabled"), QStringLiteral("not-a-bool"));
+    values.insert(QStringLiteral("preview/youtube_enabled"), QStringLiteral(" OFF "));
     values.insert(QStringLiteral("status/interval_seconds"), QStringLiteral("1"));
     values.insert(QStringLiteral("media/ytdlp_path"), QStringLiteral("  C:/tools/yt-dlp.exe  "));
     values.insert(QStringLiteral("playback/default_quality"), QString());
@@ -213,6 +225,9 @@ void ConfigTest::clampsAndNormalizesValues()
     QCOMPARE(config.preview.everyNStatusChecks, 1);
     QCOMPARE(config.preview.concurrency, 1);
     QCOMPARE(config.preview.resolveTtlMinutes, 60);
+    QVERIFY(!config.preview.twitchEnabled);
+    QVERIFY(config.preview.kickEnabled);
+    QVERIFY(!config.preview.youtubeEnabled);
     QCOMPARE(config.status.intervalSeconds, 5);
     QCOMPARE(config.media.ytdlpPath, QStringLiteral("C:/tools/yt-dlp.exe"));
     QCOMPARE(config.playback.defaultQuality, QStringLiteral("best"));

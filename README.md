@@ -76,6 +76,7 @@ If recording fails before a buffer exists in `buffer` mode, the pane falls back 
 - Previews use a two-stage pipeline: resolve a preview source, then capture the image. Resolution uses the channel's status probe URL when it has one (for example a YouTube `/live` page) and otherwise its canonical URL.
 - The platform's public thumbnail URL is the primary source. When no thumbnail exists, a single frame is captured with the bundled `ffmpeg`.
 - Previews are tied to online status checks rather than a preview timer. A channel with no preview requests one on its first successful online check; otherwise a preview is requested on every Nth successful online check, five by default. Offline status discards the old preview, and a failed preview attempt does not reset the check cadence; it is retried on the next successful online check. Failed refreshes keep the last good image, then fall back to a stable placeholder.
+- Preview fetching can be disabled per platform with `preview/twitch_enabled`, `preview/kick_enabled`, and `preview/youtube_enabled`. A disabled platform resolves and captures no previews; its online tiles keep the avatar or placeholder instead.
 - At most three capture jobs run at once by default, with at most one in flight per channel. Captures run only while the channel browser or sidebar is visible; a refresh that becomes due while hidden stays pending and starts when a view becomes visible. In-flight jobs are cancelled when both views are hidden, and work is discarded when a channel is removed or the application exits.
 - Previews never create a libmpv player and never affect streams playing in the Player page.
 - Online status is checked roughly every 60 seconds by default, staggered across channels, with exponential backoff after repeated probe failures. Online state is session-only; every channel starts offline on launch and all channels are rechecked immediately. Twitch uses its public GraphQL endpoint, YouTube requests the channel's `/live` page, and Kick uses its public channel API; when a lookup fails or cannot be interpreted, the probe falls back to `yt-dlp`. The lookup also reports when the current broadcast started, so the tile uptime is refreshed with the online state and needs no separate request.
@@ -89,7 +90,7 @@ If recording fails before a buffer exists in `buffer` mode, the pane falls back 
 ### Settings
 
 - The **Settings** button in the top bar of the full-page channel browser opens a simple settings page with two tabs.
-- The **General** tab mirrors the settings sections and keys with UI controls grouped under `[ui]`, `[preview]`, `[status]`, `[media]`, `[playback]`, `[network]`, and `[avatars]`. Numeric fields show their accepted range next to the key and in the tooltip. The **Refresh now** button under cached avatars re-fetches every saved channel's avatar immediately in the background, keeping the current images until the new ones arrive.
+- The **General** tab mirrors the settings sections and keys with UI controls grouped under `[ui]`, `[preview]`, `[status]`, `[media]`, `[playback]`, `[network]`, and `[avatars]`. Numeric fields show their accepted range next to the key and in the tooltip. The `[preview]` section also contains per-platform checkboxes to disable Twitch, Kick, or YouTube preview fetching independently. The **Refresh now** button under cached avatars re-fetches every saved channel's avatar immediately in the background, keeping the current images until the new ones arrive.
 - The **Logs** tab holds the `[logging] level` control and a read-only view of `streamviewer.log` plus the rotated `.1`–`.3` files. A file picker selects the log, **Follow** refreshes it about once per second while the tab is visible, **Refresh** reloads once, and **Open folder** shows the log directory. The viewer keeps the last 5000 lines and stays at the bottom only when it is already there, so scrolling back to read does not jump.
 - Saving writes the settings to the SQLite `settings` table. Changes take effect on the next launch.
 - The bottom of the page shows the Git commit the build came from (with a `-dirty` suffix when tracked files had uncommitted changes) and the local build timestamp.
@@ -267,6 +268,9 @@ Application settings are stored in the SQLite `settings` table in `%LOCALAPPDATA
 | `preview` | `every_n_status_checks` | `5` | Retrieve a preview on every Nth successful online status check. |
 | `preview` | `concurrency` | `3` | Maximum concurrent capture jobs. |
 | `preview` | `resolve_ttl_minutes` | `3` | Cache lifetime for a resolved preview source. |
+| `preview` | `twitch_enabled` | `true` | Fetch and update previews for Twitch channels. |
+| `preview` | `kick_enabled` | `true` | Fetch and update previews for Kick channels. |
+| `preview` | `youtube_enabled` | `true` | Fetch and update previews for YouTube channels. |
 | `status` | `interval_seconds` | `60` | Online-status probe interval per channel (`5`–`3600` seconds). |
 | `media` | `ytdlp_path` | *(empty)* | Override for `yt-dlp.exe`; empty means next to the executable. |
 | `media` | `ffmpeg_path` | *(empty)* | Override for `ffmpeg.exe`; empty means next to the executable. |

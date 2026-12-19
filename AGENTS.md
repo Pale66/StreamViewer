@@ -118,7 +118,7 @@ documented in [README.md](README.md); keep them there instead of duplicating the
 Two independent, separately cached stages:
 
 1. **Resolve**: prefer the platform's public thumbnail URL. Otherwise resolve a stream URL with `yt-dlp` and cache it with a TTL of 2–5 minutes. Refresh only when the cache expires; failed resolution must not spin.
-2. **Capture**: fetch the thumbnail, or run FFmpeg for a single frame at roughly 320×180 with a short timeout (~10 s). Capture after successful online status checks: immediately while no preview exists, then on every Nth check. A failed attempt does not reset the check count; retry on the next successful online check.
+2. **Capture**: fetch the thumbnail, or run FFmpeg for a single frame at roughly 320×180 with a short timeout (~10 s). Capture after successful online status checks: immediately while no preview exists, then on every Nth check. A failed attempt does not reset the check count; retry on the next successful online check. `preview/twitch_enabled`, `preview/kick_enabled`, and `preview/youtube_enabled` can each disable all preview resolution and capture for that platform.
 
 Limits and isolation:
 
