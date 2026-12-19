@@ -13,11 +13,11 @@ class QWidget;
 class WebView2Runtime;
 class WebView2View;
 
-// Owns one session-live WebView per open Twitch stream and shares it across
-// every chat tile. Each tile attaches the shared view for its selected tab;
-// while several tiles select the same session at once, the additional tiles
-// receive temporary duplicate live views. When the conflict ends, duplicates
-// are closed and the remaining tile continues on the shared view.
+// Owns one session-live WebView per chat-capable open stream and shares it
+// across every chat tile. Each tile attaches the shared view for its selected
+// tab; while several tiles select the same session at once, the additional
+// tiles receive temporary duplicate live views. When the conflict ends,
+// duplicates are closed and the remaining tile continues on the shared view.
 class ChatWebViewPool final : public QObject
 {
     Q_OBJECT

@@ -91,7 +91,7 @@ const TwitchStatusSource kTwitchStatusSource;
 class TwitchChatSource final : public IChatSource
 {
 public:
-    QUrl chatUrl(const QString& platformChannelId) const override
+    QUrl chatUrl(const QString& platformChannelId, const QUrl&) const override
     {
         const QString channel = platformChannelId.trimmed().toLower();
         if (channel.isEmpty()) {

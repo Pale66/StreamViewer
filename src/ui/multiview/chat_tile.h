@@ -11,10 +11,11 @@ class QTabBar;
 class QToolButton;
 class QWidget;
 
-// A session-only multi-view pane hosting Twitch popout chat tabs. Every open
-// Twitch stream session contributes one tab. The tile attaches the shared
-// session WebView owned by ChatWebViewPool for its selected tab; unselected
-// tabs stay live in the pool without recreating or navigating when switching.
+// A session-only multi-view pane hosting provider popout chat tabs. Every
+// open stream session whose platform exposes an IChatSource contributes one
+// tab. The tile attaches the shared session WebView owned by ChatWebViewPool
+// for its selected tab; unselected tabs stay live in the pool without
+// recreating or navigating when switching.
 class ChatTile final : public Pane
 {
     Q_OBJECT

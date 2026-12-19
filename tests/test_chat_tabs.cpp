@@ -37,7 +37,8 @@ class ChatTabsTest : public QObject
 
 private slots:
     void buildsTwitchTabsInOpenOrder();
-    void ignoresOtherPlatformsAndKeepsOpenPanesRegardlessOfState();
+    void buildsTabsForAllChatPlatformsRegardlessOfState();
+    void youtubeTabRequiresVideoOrResolvedPage();
     void selectionStaysOnSelectedTab();
     void removalSelectsAdjacentOrFirst();
     void emptyAndRepopulated();
@@ -71,7 +72,7 @@ void ChatTabsTest::buildsTwitchTabsInOpenOrder()
     QCOMPARE(tabs.at(2).url, QUrl(QStringLiteral("https://www.twitch.tv/popout/mid/chat")));
 }
 
-void ChatTabsTest::ignoresOtherPlatformsAndKeepsOpenPanesRegardlessOfState()
+void ChatTabsTest::buildsTabsForAllChatPlatformsRegardlessOfState()
 {
     PlatformRegistry registry;
     SessionFixture twitch(1, QStringLiteral("ses_1"), QStringLiteral("twitch"), QStringLiteral("chan"),
@@ -80,16 +81,51 @@ void ChatTabsTest::ignoresOtherPlatformsAndKeepsOpenPanesRegardlessOfState()
                         QStringLiteral("KickName"));
     SessionFixture youtube(3, QStringLiteral("ses_3"), QStringLiteral("youtube"),
                            QStringLiteral("handle:some"), QStringLiteral("Some"));
+    youtube.session->stream.pageUrl = QStringLiteral("https://www.youtube.com/watch?v=abcdefghijk");
     SessionFixture idleTwitch(4, QStringLiteral("ses_4"), QStringLiteral("twitch"),
                               QStringLiteral("offline"), QStringLiteral("Offline"));
+    SessionFixture unknown(5, QStringLiteral("ses_5"), QStringLiteral("vimeo"),
+                           QStringLiteral("other"), QStringLiteral("Other"));
     twitch.session->state = PlaybackState::Stopped;
     idleTwitch.session->state = PlaybackState::Error;
 
     const QList<chat_tabs::ChatTab> tabs = chat_tabs::buildTabs(
-        {twitch.get(), kick.get(), youtube.get(), idleTwitch.get(), nullptr}, registry);
-    QCOMPARE(tabs.size(), 2);
+        {twitch.get(), kick.get(), youtube.get(), idleTwitch.get(), unknown.get(), nullptr}, registry);
+    QCOMPARE(tabs.size(), 4);
     QCOMPARE(tabs.at(0).sessionId, QStringLiteral("ses_1"));
-    QCOMPARE(tabs.at(1).sessionId, QStringLiteral("ses_4"));
+    QCOMPARE(tabs.at(0).platformId, QStringLiteral("twitch"));
+    QCOMPARE(tabs.at(1).sessionId, QStringLiteral("ses_2"));
+    QCOMPARE(tabs.at(1).platformId, QStringLiteral("kick"));
+    QCOMPARE(tabs.at(1).url, QUrl(QStringLiteral("https://kick.com/popout/kickname/chat")));
+    QCOMPARE(tabs.at(2).sessionId, QStringLiteral("ses_3"));
+    QCOMPARE(tabs.at(2).platformId, QStringLiteral("youtube"));
+    QCOMPARE(tabs.at(2).url,
+             QUrl(QStringLiteral("https://www.youtube.com/live_chat?v=abcdefghijk&is_popout=1")));
+    QCOMPARE(tabs.at(3).sessionId, QStringLiteral("ses_4"));
+}
+
+void ChatTabsTest::youtubeTabRequiresVideoOrResolvedPage()
+{
+    PlatformRegistry registry;
+    SessionFixture handle(1, QStringLiteral("ses_1"), QStringLiteral("youtube"),
+                          QStringLiteral("handle:some"), QStringLiteral("Some"));
+    QVERIFY(chat_tabs::buildTabs({handle.get()}, registry).isEmpty());
+
+    handle.session->stream.pageUrl = QStringLiteral("https://example.com/not-a-video");
+    QVERIFY(chat_tabs::buildTabs({handle.get()}, registry).isEmpty());
+
+    handle.session->stream.pageUrl = QStringLiteral("https://www.youtube.com/watch?v=abcdefghijk");
+    QList<chat_tabs::ChatTab> tabs = chat_tabs::buildTabs({handle.get()}, registry);
+    QCOMPARE(tabs.size(), 1);
+    QCOMPARE(tabs.first().url,
+             QUrl(QStringLiteral("https://www.youtube.com/live_chat?v=abcdefghijk&is_popout=1")));
+
+    SessionFixture video(2, QStringLiteral("ses_2"), QStringLiteral("youtube"),
+                         QStringLiteral("video:abcdefghijk"), QStringLiteral("Video"));
+    tabs = chat_tabs::buildTabs({video.get()}, registry);
+    QCOMPARE(tabs.size(), 1);
+    QCOMPARE(tabs.first().url,
+             QUrl(QStringLiteral("https://www.youtube.com/live_chat?v=abcdefghijk&is_popout=1")));
 }
 
 void ChatTabsTest::selectionStaysOnSelectedTab()

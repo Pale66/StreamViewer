@@ -32,14 +32,43 @@ void ChatWebViewPool::setTabs(const QList<chat_tabs::ChatTab>& tabs)
         wanted.insert(tab.sessionId, tab);
     }
 
+    QList<QString> changedSessions;
     const QStringList existing = m_sessions.keys();
     for (const QString& sessionId : existing) {
-        if (wanted.contains(sessionId)) {
-            m_sessions[sessionId].tab = wanted.value(sessionId);
+        auto sessionIt = m_sessions.find(sessionId);
+        if (sessionIt == m_sessions.end()) {
             continue;
         }
 
-        WebView2View* shared = m_sessions.value(sessionId).shared;
+        if (!wanted.contains(sessionId)) {
+            WebView2View* shared = sessionIt->shared;
+            const QList<QString> ids = m_tileOrder;
+            for (const QString& id : ids) {
+                auto tileIt = m_tiles.find(id);
+                if (tileIt != m_tiles.end() && tileIt->boundSessionId == sessionId) {
+                    unbindTile(tileIt.value());
+                }
+            }
+            if (shared) {
+                shared->setShown(false);
+                shared->setSuppressed(false);
+                shared->detach();
+                destroyView(shared);
+            }
+            m_sessions.remove(sessionId);
+            continue;
+        }
+
+        const chat_tabs::ChatTab next = wanted.value(sessionId);
+        if (sessionIt->tab.url == next.url && sessionIt->tab.platformId == next.platformId) {
+            sessionIt->tab = next;
+            continue;
+        }
+
+        // A platform may resolve a different chat page for the same session
+        // (for example a YouTube channel that starts a new live broadcast).
+        // Replace its views without touching other sessions.
+        WebView2View* shared = sessionIt->shared;
         const QList<QString> ids = m_tileOrder;
         for (const QString& id : ids) {
             auto tileIt = m_tiles.find(id);
@@ -53,7 +82,15 @@ void ChatWebViewPool::setTabs(const QList<chat_tabs::ChatTab>& tabs)
             shared->detach();
             destroyView(shared);
         }
-        m_sessions.remove(sessionId);
+        sessionIt = m_sessions.find(sessionId);
+        if (sessionIt == m_sessions.end()) {
+            continue;
+        }
+        sessionIt->shared = nullptr;
+        sessionIt->sharedOwner.clear();
+        sessionIt->sharedError.clear();
+        sessionIt->tab = next;
+        changedSessions.append(sessionId);
     }
 
     for (const chat_tabs::ChatTab& tab : tabs) {
@@ -70,6 +107,9 @@ void ChatWebViewPool::setTabs(const QList<chat_tabs::ChatTab>& tabs)
     if (!m_tiles.isEmpty()) {
         for (const chat_tabs::ChatTab& tab : tabs) {
             ensureSharedView(tab.sessionId);
+        }
+        for (const QString& sessionId : std::as_const(changedSessions)) {
+            rebalanceSession(sessionId);
         }
     }
 }
@@ -125,7 +165,12 @@ void ChatWebViewPool::setTileSelection(const QString& paneId, const QString& ses
 
     const QString oldSession = it->selectedSessionId;
     if (oldSession == sessionId) {
-        updateTileView(paneId);
+        if (!sessionId.isEmpty()
+            && (it->boundSessionId != sessionId || it->view == nullptr)) {
+            rebalanceSession(sessionId);
+        } else {
+            updateTileView(paneId);
+        }
         return;
     }
 

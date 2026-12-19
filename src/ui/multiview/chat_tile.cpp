@@ -303,7 +303,8 @@ void ChatTile::updateStatus()
     QString message;
     const chat_tabs::ChatTab* selected = m_selection.selectedTab();
     if (!selected) {
-        message = QStringLiteral("No open Twitch streams.\nOpen a Twitch stream to show its chat here.");
+        message = QStringLiteral(
+            "No streams with chat are open.\nOpen a Twitch, Kick, or YouTube stream to show its chat here.");
     } else {
         const QString error = m_pool.tileError(m_paneId);
         if (!error.isEmpty()) {

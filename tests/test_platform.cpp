@@ -212,11 +212,79 @@ void PlatformTest::chatSources()
     QVERIFY(!chat->isAllowedChatUrl(QUrl(QStringLiteral("http://www.twitch.tv/popout/x/chat"))));
     QVERIFY(!chat->isAllowedChatUrl(QUrl()));
 
-    for (const QString& platform : {QStringLiteral("kick"), QStringLiteral("youtube")}) {
-        const IPlatformAdapter* adapter = registry.adapterForId(platform);
-        QVERIFY(adapter != nullptr);
-        QCOMPARE(adapter->chatSource(), static_cast<const IChatSource*>(nullptr));
-    }
+    const IPlatformAdapter* kick = registry.adapterForId(QStringLiteral("kick"));
+    QVERIFY(kick != nullptr);
+    const IChatSource* kickChat = kick->chatSource();
+    QVERIFY(kickChat != nullptr);
+    QCOMPARE(kickChat->chatUrl(QStringLiteral("Some-Channel")).toString(),
+             QStringLiteral("https://kick.com/popout/some-channel/chat"));
+    QVERIFY(!kickChat->chatUrl(QString()).isValid());
+    QVERIFY(!kickChat->chatUrl(QStringLiteral("bad/name")).isValid());
+
+    QVERIFY(kickChat->isAllowedChatUrl(
+        QUrl(QStringLiteral("https://kick.com/popout/some-channel/chat"))));
+    QVERIFY(kickChat->isAllowedChatUrl(
+        QUrl(QStringLiteral("https://kick.com/popout/some-channel/chat/"))));
+    QVERIFY(kickChat->isAllowedChatUrl(
+        QUrl(QStringLiteral("https://kick.com/popout/some-channel/chat?foo=bar"))));
+    QVERIFY(!kickChat->isAllowedChatUrl(QUrl(QStringLiteral("https://kick.com/some-channel"))));
+    QVERIFY(!kickChat->isAllowedChatUrl(QUrl(QStringLiteral("https://kick.com/popout/"))));
+    QVERIFY(!kickChat->isAllowedChatUrl(QUrl(QStringLiteral("https://kick.com/popout//chat"))));
+    QVERIFY(!kickChat->isAllowedChatUrl(QUrl(QStringLiteral("https://kick.com/popout/x/videos"))));
+    QVERIFY(!kickChat->isAllowedChatUrl(QUrl(QStringLiteral("https://www.kick.com/popout/x/chat"))));
+    QVERIFY(!kickChat->isAllowedChatUrl(QUrl(QStringLiteral("https://example.com/popout/x/chat"))));
+    QVERIFY(!kickChat->isAllowedChatUrl(QUrl(QStringLiteral("http://kick.com/popout/x/chat"))));
+    QVERIFY(!kickChat->isAllowedChatUrl(QUrl()));
+
+    const IPlatformAdapter* youtube = registry.adapterForId(QStringLiteral("youtube"));
+    QVERIFY(youtube != nullptr);
+    const IChatSource* youtubeChat = youtube->chatSource();
+    QVERIFY(youtubeChat != nullptr);
+    QCOMPARE(youtubeChat->chatUrl(QStringLiteral("video:abcdefghijk")).toString(),
+             QStringLiteral("https://www.youtube.com/live_chat?v=abcdefghijk&is_popout=1"));
+    QVERIFY(!youtubeChat->chatUrl(QStringLiteral("video:short")).isValid());
+    QVERIFY(!youtubeChat->chatUrl(QStringLiteral("handle:somehandle")).isValid());
+    QCOMPARE(youtubeChat->chatUrl(
+                 QStringLiteral("handle:somehandle"),
+                 QUrl(QStringLiteral("https://www.youtube.com/watch?v=abcdefghijk")))
+                 .toString(),
+             QStringLiteral("https://www.youtube.com/live_chat?v=abcdefghijk&is_popout=1"));
+    QCOMPARE(youtubeChat->chatUrl(
+                 QStringLiteral("channel:UCabcdef"),
+                 QUrl(QStringLiteral("https://www.youtube.com/live/abcdefghijk")))
+                 .toString(),
+             QStringLiteral("https://www.youtube.com/live_chat?v=abcdefghijk&is_popout=1"));
+    QCOMPARE(youtubeChat->chatUrl(
+                 QStringLiteral("handle:somehandle"),
+                 QUrl(QStringLiteral("https://youtu.be/abcdefghijk")))
+                 .toString(),
+             QStringLiteral("https://www.youtube.com/live_chat?v=abcdefghijk&is_popout=1"));
+    QVERIFY(!youtubeChat->chatUrl(
+                 QStringLiteral("handle:somehandle"),
+                 QUrl(QStringLiteral("https://example.com/watch?v=abcdefghijk")))
+                 .isValid());
+    QVERIFY(!youtubeChat->chatUrl(
+                 QStringLiteral("handle:somehandle"),
+                 QUrl(QStringLiteral("https://www.youtube.com/@somehandle/live")))
+                 .isValid());
+
+    QVERIFY(youtubeChat->isAllowedChatUrl(
+        QUrl(QStringLiteral("https://www.youtube.com/live_chat?v=abcdefghijk&is_popout=1"))));
+    QVERIFY(youtubeChat->isAllowedChatUrl(
+        QUrl(QStringLiteral("https://www.youtube.com/live_chat?is_popout=1&v=abcdefghijk"))));
+    QVERIFY(youtubeChat->isAllowedChatUrl(
+        QUrl(QStringLiteral("https://www.youtube.com/live_chat/?v=abcdefghijk"))));
+    QVERIFY(!youtubeChat->isAllowedChatUrl(
+        QUrl(QStringLiteral("https://www.youtube.com/live_chat?is_popout=1"))));
+    QVERIFY(!youtubeChat->isAllowedChatUrl(
+        QUrl(QStringLiteral("https://www.youtube.com/watch?v=abcdefghijk"))));
+    QVERIFY(!youtubeChat->isAllowedChatUrl(
+        QUrl(QStringLiteral("https://www.youtube.com/live_chat/extra?v=abcdefghijk"))));
+    QVERIFY(!youtubeChat->isAllowedChatUrl(
+        QUrl(QStringLiteral("https://example.com/live_chat?v=abcdefghijk"))));
+    QVERIFY(!youtubeChat->isAllowedChatUrl(
+        QUrl(QStringLiteral("http://www.youtube.com/live_chat?v=abcdefghijk"))));
+    QVERIFY(!youtubeChat->isAllowedChatUrl(QUrl()));
 }
 
 QTEST_GUILESS_MAIN(PlatformTest)

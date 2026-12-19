@@ -1,6 +1,7 @@
 #include "platforms/kick/kick_adapter.h"
 
 #include "core/platform/avatar_source.h"
+#include "core/platform/chat_source.h"
 #include "core/platform/status_source.h"
 #include "core/platform/url_utils.h"
 
@@ -118,6 +119,46 @@ private:
 
 const KickAvatarSource kKickAvatarSource;
 
+class KickChatSource final : public IChatSource
+{
+public:
+    QUrl chatUrl(const QString& platformChannelId, const QUrl&) const override
+    {
+        const QString channel = platformChannelId.trimmed().toLower();
+        if (!platform_url::matchesName(channel, QStringLiteral("^[A-Za-z0-9_-]{1,50}$"))) {
+            return {};
+        }
+        return QUrl(QStringLiteral("https://kick.com/popout/%1/chat").arg(channel));
+    }
+
+    bool isAllowedChatUrl(const QUrl& url) const override
+    {
+        if (!url.isValid() || url.scheme().compare(QStringLiteral("https"), Qt::CaseInsensitive) != 0
+            || platform_url::host(url) != QStringLiteral("kick.com")) {
+            return false;
+        }
+        const QString path = url.path();
+        const QString prefix = QStringLiteral("/popout/");
+        if (!path.startsWith(prefix, Qt::CaseInsensitive)) {
+            return false;
+        }
+        const QString rest = path.mid(prefix.size());
+        const int slash = rest.indexOf(QLatin1Char('/'));
+        if (slash <= 0) {
+            return false;
+        }
+        const QString channel = rest.left(slash);
+        if (!platform_url::matchesName(channel, QStringLiteral("^[A-Za-z0-9_-]{1,50}$"))) {
+            return false;
+        }
+        const QString suffix = rest.mid(slash);
+        return suffix.compare(QStringLiteral("/chat"), Qt::CaseInsensitive) == 0
+            || suffix.compare(QStringLiteral("/chat/"), Qt::CaseInsensitive) == 0;
+    }
+};
+
+const KickChatSource kKickChatSource;
+
 const QSet<QString>& reservedNames()
 {
     static const QSet<QString> reserved = {
@@ -188,4 +229,9 @@ const IAvatarSource* KickAdapter::avatarSource() const
 const IStatusSource* KickAdapter::statusSource() const
 {
     return &kKickStatusSource;
+}
+
+const IChatSource* KickAdapter::chatSource() const
+{
+    return &kKickChatSource;
 }

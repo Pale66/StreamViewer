@@ -1,6 +1,7 @@
 #include "platforms/youtube/youtube_adapter.h"
 
 #include "core/platform/avatar_source.h"
+#include "core/platform/chat_source.h"
 #include "core/platform/status_source.h"
 #include "core/platform/url_utils.h"
 
@@ -116,6 +117,87 @@ public:
 
 const YouTubeStatusSource kYouTubeStatusSource;
 
+QString videoIdPattern()
+{
+    return QStringLiteral("^[A-Za-z0-9_-]{6,20}$");
+}
+
+// Extracts the live video id from a resolved watch, live, embed, shorts, or
+// youtu.be page URL. Channel and handle pages carry no specific broadcast.
+QString videoIdFromPageUrl(const QUrl& pageUrl)
+{
+    if (!pageUrl.isValid()) {
+        return {};
+    }
+    const QString scheme = pageUrl.scheme().toLower();
+    if (scheme != QStringLiteral("http") && scheme != QStringLiteral("https")) {
+        return {};
+    }
+
+    const QString host = platform_url::host(pageUrl);
+    const QStringList parts = platform_url::segments(pageUrl);
+    QString videoId;
+    if (host == QStringLiteral("youtu.be")) {
+        if (parts.size() == 1) {
+            videoId = parts.first();
+        }
+    } else if (host == QStringLiteral("youtube.com") || host == QStringLiteral("www.youtube.com")
+               || host == QStringLiteral("m.youtube.com")) {
+        if (parts.isEmpty()) {
+            return {};
+        }
+        const QString first = parts.first();
+        if (first == QStringLiteral("watch")) {
+            videoId = QUrlQuery(pageUrl).queryItemValue(QStringLiteral("v"));
+        } else if ((first == QStringLiteral("live") || first == QStringLiteral("embed")
+                    || first == QStringLiteral("shorts") || first == QStringLiteral("v"))
+                   && parts.size() >= 2) {
+            videoId = parts.at(1);
+        }
+    }
+
+    return platform_url::matchesName(videoId, videoIdPattern()) ? videoId : QString();
+}
+
+class YouTubeChatSource final : public IChatSource
+{
+public:
+    QUrl chatUrl(const QString& platformChannelId, const QUrl& resolvedPageUrl) const override
+    {
+        QString videoId;
+        const QString prefix = QStringLiteral("video:");
+        if (platformChannelId.startsWith(prefix)) {
+            videoId = platformChannelId.mid(prefix.size());
+            if (!platform_url::matchesName(videoId, videoIdPattern())) {
+                return {};
+            }
+        } else {
+            videoId = videoIdFromPageUrl(resolvedPageUrl);
+        }
+        if (videoId.isEmpty()) {
+            return {};
+        }
+        return QUrl(QStringLiteral("https://www.youtube.com/live_chat?v=%1&is_popout=1").arg(videoId));
+    }
+
+    bool isAllowedChatUrl(const QUrl& url) const override
+    {
+        if (!url.isValid() || url.scheme().compare(QStringLiteral("https"), Qt::CaseInsensitive) != 0
+            || platform_url::host(url) != QStringLiteral("www.youtube.com")) {
+            return false;
+        }
+        const QString path = url.path();
+        if (path.compare(QStringLiteral("/live_chat"), Qt::CaseInsensitive) != 0
+            && path.compare(QStringLiteral("/live_chat/"), Qt::CaseInsensitive) != 0) {
+            return false;
+        }
+        const QString videoId = QUrlQuery(url).queryItemValue(QStringLiteral("v"));
+        return platform_url::matchesName(videoId, videoIdPattern());
+    }
+};
+
+const YouTubeChatSource kYouTubeChatSource;
+
 } // namespace
 
 std::optional<ChannelUrl> YouTubeAdapter::makeVideo(const QString& videoId)
@@ -224,6 +306,11 @@ const IAvatarSource* YouTubeAdapter::avatarSource() const
 const IStatusSource* YouTubeAdapter::statusSource() const
 {
     return &kYouTubeStatusSource;
+}
+
+const IChatSource* YouTubeAdapter::chatSource() const
+{
+    return &kYouTubeChatSource;
 }
 
 bool YouTubeAdapter::prefersPagePlayback() const

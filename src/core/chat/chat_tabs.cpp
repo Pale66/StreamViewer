@@ -36,7 +36,8 @@ QList<ChatTab> buildTabs(const QList<const PlayerSession*>& sessions,
         if (!source) {
             continue;
         }
-        const QUrl url = source->chatUrl(session->channel.platformChannelId);
+        const QUrl url = source->chatUrl(session->channel.platformChannelId,
+                                         QUrl(session->stream.pageUrl));
         if (!url.isValid()) {
             continue;
         }

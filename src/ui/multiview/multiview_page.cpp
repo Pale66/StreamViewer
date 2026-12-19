@@ -57,6 +57,9 @@ MultiViewPage::MultiViewPage(PlayerManager& manager, const PlatformRegistry& reg
     });
     connect(&m_manager, &PlayerManager::sessionStateChanged, this, &MultiViewPage::refreshPane);
     connect(&m_manager, &PlayerManager::sessionStreamChanged, this, &MultiViewPage::refreshPane);
+    connect(&m_manager, &PlayerManager::sessionStreamChanged, this, [this](const QString&) {
+        refreshChatTabs();
+    });
     connect(&m_manager, &PlayerManager::sessionActivated, this, [this](const QString& sessionId) {
         if (!m_closing) {
             m_layout->setActivePane(sessionId);

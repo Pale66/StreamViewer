@@ -11,4 +11,5 @@ public:
     std::optional<ChannelUrl> parse(const QString& input) const override;
     const IAvatarSource* avatarSource() const override;
     const IStatusSource* statusSource() const override;
+    const IChatSource* chatSource() const override;
 };
