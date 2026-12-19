@@ -45,14 +45,14 @@ The application is implemented end to end and the unit tests pass locally. Remai
 - Loading, playing, paused, stopped, unavailable, and error states are shown in the pane. Errors offer a retry action and do not affect other streams.
 - The Player page starts empty on every launch; its layout and state are not persisted.
 
-### Twitch chat tiles
+### Chat tiles
 
 - The sidebar's **New chat** button creates a session-only chat tile in the Player page. Each click or drag creates an independent tile; drag the button onto an existing pane to split it on the nearest side, like dragging a channel tile.
-- A chat tile shows Twitch popout chat tabs, one for every open Twitch stream pane regardless of playback state. Kick and YouTube channels never contribute chat tabs in v1. Tabs follow the order in which streams were opened.
-- Opening or closing a Twitch stream updates every chat tile. Each tile keeps its own selected tab; if that stream closes, the tile selects an adjacent remaining tab, otherwise the first remaining tab, or shows an empty state.
-- All chat tiles share one live WebView per open Twitch stream, including tabs that are not currently selected, so background chats keep receiving messages and switching tabs is immediate without reloading history. Only the selected tab of each tile is visible. If several tiles select the same chat at once, the extra tiles use temporary duplicate live WebViews until the conflict ends.
+- A chat tile shows provider chat tabs for every open Twitch, Kick, and YouTube stream pane, regardless of playback state. Twitch and Kick provide a popout chat page per channel; YouTube uses the live chat of the broadcast identified when the stream is resolved, so a YouTube channel tab appears after extraction resolves its live video. Tabs follow the order in which streams were opened.
+- Opening or closing a chat-capable stream updates every chat tile. Each tile keeps its own selected tab; if that stream closes, the tile selects an adjacent remaining tab, otherwise the first remaining tab, or shows an empty state.
+- All chat tiles share one live WebView per open stream, including tabs that are not currently selected, so background chats keep receiving messages and switching tabs is immediate without reloading history. Only the selected tab of each tile is visible. If several tiles select the same chat at once, the extra tiles use temporary duplicate live WebViews until the conflict ends. If a stream resolves to a new live video, its chat views are replaced without disturbing other streams.
 - A chat tile's top bar holds its tabs and the maximize, full screen, and close controls; drag empty space in the bar to move or swap the tile through the normal pane-drag rules. Chat tiles participate in resizing, splitting, maximize, full screen, and focus modes like player panes. While a drop preview overlay is shown, native chat content is temporarily hidden and restored without navigating.
-- Browsing is anonymous and read-only. No login or chat posting is offered, top-level navigation is restricted to Twitch's popout chat page, external links and new windows open in the system browser, browser permissions and downloads are denied, and temporary browser data uses an ephemeral profile that is removed when the application exits.
+- Browsing is anonymous and read-only. No login or chat posting is offered, top-level navigation is restricted to the provider's chat page, external links and new windows open in the system browser, browser permissions and downloads are denied, and temporary browser data uses an ephemeral profile that is removed when the application exits.
 - Chat tiles, selected tabs, chat history, and chat settings are not persisted; they start empty on every launch. When the bundled WebView2 runtime cannot start, the tile shows an error without disturbing other panes.
 
 ### DVR
@@ -101,7 +101,7 @@ To add a channel, paste its URL into the input above the channel list and press 
 
 To watch streams, click a channel tile, or use the `+` overlay button to add it while staying in the sidebar. Add more channels to build a tiled layout. From the Player page you can also drag a sidebar tile onto an existing pane: the highlighted half shows where the new pane will appear, splitting the target on its left, right, top, or bottom. To rearrange open streams, drag one pane by its video or status area onto another: drop in the middle to swap the two streams in place, or drop on a side to move the dragged stream there while its old slot closes. Drag the handles between panes, or between the Player and the sidebar, to resize them; dragging the sidebar narrow enough switches its tiles to avatars.
 
-To open Twitch chat, click **New chat** in the sidebar. The chat tile gets a tab for each open Twitch stream; switch tabs to change the shown channel, close the tile with its close button, or drag it from the empty part of its top bar to move or swap it. Drag the **New chat** button onto a pane to create another independent chat tile on that side.
+To open chat, click **New chat** in the sidebar. The chat tile gets a tab for each open Twitch, Kick, or YouTube stream that exposes chat; switch tabs to change the shown channel, close the tile with its close button, or drag it from the empty part of its top bar to move or swap it. Drag the **New chat** button onto a pane to create another independent chat tile on that side.
 
 Tiles are keyboard accessible: Enter or Space opens the focused tile, and the Menu key or Shift+F10 opens its context menu. Chat tabs are focusable with the keyboard as well.
 
@@ -119,7 +119,7 @@ The shipped application must run on a clean Windows 10/11 x64 machine with nothi
 - No Python interpreter.
 - No FFmpeg installation.
 - No Visual C++ redistributable.
-- No system Microsoft Edge WebView2 runtime; the pinned fixed-version runtime is bundled for Twitch chat tiles.
+- No system Microsoft Edge WebView2 runtime; the pinned fixed-version runtime is bundled for chat tiles.
 - No entries required in `PATH`.
 
 Everything the application needs is placed next to the executable as a portable folder.
@@ -152,8 +152,8 @@ All of them are pinned in [third_party/versions.json](third_party/versions.json)
 | libmpv | shinchiro build `20261210` | playback through the render API |
 | ffmpeg | shinchiro build `20261210` | single-frame preview capture |
 | yt-dlp | `2026.12.06`, standalone `.exe` | channel status and stream extraction |
-| WebView2 SDK | `1.0.4370.26` (NuGet) | Twitch chat tile headers and `WebView2Loader.dll` |
-| WebView2 runtime | `159.0.4402.70`, Fixed Version x64 | bundled browser runtime for Twitch chat tiles |
+| WebView2 SDK | `1.0.4370.26` (NuGet) | chat tile headers and `WebView2Loader.dll` |
+| WebView2 runtime | `159.0.4402.70`, Fixed Version x64 | bundled browser runtime for chat tiles |
 | SQLite | 3.55.0 amalgamation | local channel storage, compiled into the application |
 
 `third_party/versions.json` is the single source of truth for these versions; do not pin them anywhere else.
@@ -214,7 +214,7 @@ The build produces four static libraries, and only the application links all of 
 | --- | --- | --- |
 | `streamviewer_core` | `core/`, `database/`, `platforms/`, `services/`, `app/config.cpp`, `app/logging.cpp` | Domain logic, extraction, persistence. No Qt Widgets, no libmpv, no WebView2. |
 | `streamviewer_mpv` | `players/mpv/` | The only target that includes `mpv/client.h`. |
-| `streamviewer_webview` | `webview/` | The only target that includes WebView2 COM and native window hosting; used only for Twitch chat tiles. |
+| `streamviewer_webview` | `webview/` | The only target that includes WebView2 COM and native window hosting; used only for chat tiles. |
 | `streamviewer_ui` | `ui/` | Widgets, layering, panes; depends on the targets above. |
 
 The split exists so the tests never link libmpv: the pinned libmpv build imports `vulkan-1.dll` at load time, and a headless CI runner has no Vulkan loader.
@@ -229,7 +229,7 @@ cmake --build --preset dev-debug
 ctest --preset dev-debug
 ```
 
-Coverage includes URL recognition and channel identity parsing for all three platforms, channel and pane drag payloads, Twitch chat source URLs and navigation rules, chat tab derivation and selection, avatar lookup sources, sorting and duplicate detection, quality mapping from yt-dlp formats, split-tree operations, geometry, side-aware drop placement, pane swapping and relocation, settings persistence and legacy configuration migration, SQLite migrations and persistence (including stored avatars), and the `PlayerManager` lifecycle against a fake backend.
+Coverage includes URL recognition and channel identity parsing for all three platforms, channel and pane drag payloads, platform chat source URLs and navigation rules, chat tab derivation and selection, avatar lookup sources, sorting and duplicate detection, quality mapping from yt-dlp formats, split-tree operations, geometry, side-aware drop placement, pane swapping and relocation, settings persistence and legacy configuration migration, SQLite migrations and persistence (including stored avatars), and the `PlayerManager` lifecycle against a fake backend.
 
 ## Package
 
