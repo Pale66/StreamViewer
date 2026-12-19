@@ -205,6 +205,8 @@ qt_add_executable(StreamViewer WIN32
     src/main.cpp
     "${STREAMVIEWER_SRC_DIR}/app/application.cpp"
     "${STREAMVIEWER_SRC_DIR}/app/application.h"
+    resources/StreamViewer.rc
+    resources/resources.qrc
 )
 target_link_libraries(StreamViewer PRIVATE streamviewer_ui)
 

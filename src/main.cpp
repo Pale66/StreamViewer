@@ -5,6 +5,7 @@
 #include "database/settings_store.h"
 
 #include <QApplication>
+#include <QIcon>
 #include <QMessageBox>
 #include <QPalette>
 #include <QStyleFactory>
@@ -46,6 +47,7 @@ int main(int argc, char* argv[])
     QGuiApplication::setApplicationDisplayName(QStringLiteral("Stream Viewer"));
     QCoreApplication::setApplicationVersion(QStringLiteral("0.1.0"));
     QCoreApplication::setOrganizationName(QStringLiteral("StreamViewer"));
+    QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/StreamViewer.png")));
 
     applyDarkPalette();
 
