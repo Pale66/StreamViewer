@@ -14,14 +14,14 @@ documented in [README.md](README.md); keep them there instead of duplicating the
 
 ## Architecture
 
-- C++20, Qt 6 Widgets, libmpv through `mpv_render_context` (never native window embedding), `yt-dlp` for extraction, bundled FFmpeg for preview frames, SQLite for persistence.
-- Keep the UI, platform-specific logic, stream extraction, and playback lifecycle separate.
+- C++20, Qt 6 Widgets, libmpv through `mpv_render_context` (never native window embedding), `yt-dlp` for extraction, FFmpeg for preview frames and DVR recording, SQLite for persistence.
+- Keep the UI, platform-specific logic, stream extraction, component installation, and playback lifecycle separate.
 - Platform URL parsing and playback behavior belong to the adapters under `core/platform` and `platforms/*`. UI code must not contain platform-specific URL parsing or playback logic.
 - `PlayerManager` owns player sessions and their backends. Pages and pane widgets must never own playback lifetime.
 - Modules: `app`, `core/{channel,layout,platform,player,chat}`, `platforms/{twitch,kick,youtube}`, `players/mpv`, `webview`, `ui/{channel_browser,multiview,settings}`, `database`, `services`.
 - The split tree is the single source of truth for layout. All panes are children of one stable container and are never reparented after creation; layout changes only update geometry.
-- Resolve third-party paths from the CMake presets and `third_party/`, never from hard-coded toolchain paths.
-- Do not introduce a general-purpose browser engine or an authentication system. The single exception is the bundled WebView2 runtime used only by chat tiles to render the provider's own anonymous chat page; all other web access stays in the platform/network services described below.
+- Resolve build-time third-party paths from the CMake presets and `third_party/`, never from hard-coded toolchain paths.
+- Do not introduce a general-purpose browser engine or an authentication system. The single exception is the WebView2 runtime, installed on demand under the application data component store and used only by chat tiles to render the provider's own anonymous chat page; all other web access stays in the platform/network services described below.
 
 ## View behavior
 
@@ -51,7 +51,7 @@ documented in [README.md](README.md); keep them there instead of duplicating the
 - A chat tile's top bar holds its tabs plus maximize, full screen, and close controls. Empty space in that bar drags the tile through the common pane-drag path.
 - All chat tiles share one session-live WebView pool owned by `MultiViewPage`. Each open stream session keeps one shared live WebView even when unselected on any tile, so background chats keep receiving messages and switching tabs stays instant without reloading history. Each tile attaches the shared WebView for its selected tab, and only views attached to a visible tile's selected tab are visible. Unselected tabs must not be destroyed, recreated, or navigated when selection changes. If several tiles select the same session at once, extra tiles use temporary duplicate live WebViews while the conflict exists; when it ends, the duplicate closes and the shared view remains. If a session's resolved chat URL changes, its views are replaced without touching other sessions. Closing the last chat tile releases all chat WebViews and the WebView2 environment while keeping the app-run ephemeral profile for the next chat tile.
 - Chat browsing is anonymous and read-only: use an ephemeral browser profile per application run, never offer login, never send chat from the app, restrict top-level navigation to the provider's own chat page, open external links and new windows in the system browser, and deny all browser permission requests.
-- Chat tiles use the bundled WebView2 runtime through the `streamviewer_webview` target. Keep WebView2 COM and window lifecycle out of `streamviewer_core`; UI and tests depend on platform-agnostic chat metadata and URL sources.
+- Chat tiles use the WebView2 runtime installed on demand under the application data component store through the `streamviewer_webview` target; `WebView2Loader.dll` remains next to the executable. When no runtime is available, chat is disabled: **New chat** is disabled and no chat tiles can be created. Keep WebView2 COM and window lifecycle out of `streamviewer_core`; UI and tests depend on platform-agnostic chat metadata and URL sources.
 - WebView child windows have native airspace above Qt-painted siblings. Hide native web content while a Qt drop preview overlays a chat tile and restore it afterwards without navigating or destroying the WebView.
 - Destroy shared WebView controllers deterministically when their stream session closes or the last chat tile closes, close tile-specific duplicates when their tile changes selection or closes, and destroy everything when the workspace closes or on application shutdown. Keep the ephemeral profile directory application-owned and remove it on shutdown; never leave `msedgewebview2` processes behind.
 
@@ -164,18 +164,27 @@ Model these concepts separately: `Channel` (local ID, platform, canonical URL, p
 
 - Application settings live in the SQLite `settings` table as `section/key` rows mirroring the former `config.ini` layout. Missing keys fall back to defaults; unknown keys are preserved.
 - A legacy `config.ini` next to the executable (or in `%LOCALAPPDATA%\StreamViewer`) is imported once into an empty settings table on upgrade. The database is authoritative afterwards; the file is no longer written.
-- The full-page channel browser opens a simple settings page from its top bar with **General** and **Logs** tabs. The General tab mirrors the settings sections and keys with UI controls; saving writes the database from either tab and changes take effect on the next launch.
+- The full-page channel browser opens a simple settings page from its top bar with **General**, **Components**, and **Logs** tabs. The General tab mirrors the settings sections and keys with UI controls; saving writes the database from either tab and changes take effect on the next launch.
+- The Components tab shows `yt-dlp`, FFmpeg, and the optional WebView2 runtime with their installed version or custom path, progress, and errors. It offers explicit install / check-for-updates actions; updates are never checked automatically. The WebView2 runtime can be removed only while no chat tiles are open. Explicit path overrides in settings take precedence over the app-managed copy; there is no implicit fallback to binaries next to the executable.
 - The Logs tab holds the `logging/level` control and a read-only viewer for the current and rotated log files, with a file picker, a Follow toggle that polls about once per second only while the tab is visible, Refresh, and Open folder. The viewer keeps a bounded tail (last 5000 lines), reads the log without disturbing the logger, and auto-scrolls only when the view is already at the bottom. No log content is edited or deleted from the UI.
 - No external settings file is used at runtime.
 - The key/default table lives in README. When adding or changing a key, update `config.cpp`, the settings page, and README together.
 - DVR settings live under `[dvr]`: mode (`off`, `buffer`, or `separate`), directory (empty means the temporary default), window minutes and disk limit in MB (both zero mean unlimited).
 
+## Runtime components
+
+- `yt-dlp`, FFmpeg, and the optional WebView2 Fixed Version x64 runtime are not included in the portable package. They are installed under `%LOCALAPPDATA%\StreamViewer\components\<component>\<version>\` with a `current` marker, staged and activated atomically; the last working version is preserved on failure.
+- The app resolves the latest official upstream releases directly over HTTPS when installing or when the user explicitly checks for updates: `yt-dlp` from its GitHub release, FFmpeg from the BtbN shared Windows build, and the WebView2 Fixed Version runtime from Microsoft's download page. Verify SHA-256 whenever upstream publishes it. No update polling runs automatically.
+- On startup, missing `yt-dlp` and FFmpeg are installed automatically in the background unless an explicit path override is configured. Playback and DVR report an actionable error/fallback while the needed tool is still missing.
+- WebView2 is installed only through explicit action in Settings. Without it chat is disabled. Removal releases all WebView2 resources first and is refused while chat tiles are open.
+- Component downloads and extraction run off the GUI thread with cancellation, retries or clear retry actions, bounded timeouts, safe staging, and logging. Never execute a partially downloaded file. Resolve Windows inbox extraction tools (`tar.exe`, `expand.exe`) from `%SystemRoot%`.
+- Settings keys `media/ytdlp_path`, `media/ffmpeg_path`, and `webview/runtime_path` are explicit overrides. Empty means use the app-managed component if installed.
+
 ## Packaging rules
 
-- Keep the portable package self-contained: it must run without Qt, Python, FFmpeg, a Visual C++ redistributable, or `PATH` entries.
-- Use the dynamic CRT (`/MD`) and bundle the required runtime DLLs; never link `/MT`, because the Qt DLLs use the dynamic CRT.
-- Ship the pinned `yt-dlp.exe`, `ffmpeg.exe`, `libmpv` DLL, `WebView2Loader.dll`, and the pinned Fixed Version WebView2 x64 runtime folder next to the executable and resolve them from the application directory rather than through `PATH`, the registry, or a system-installed WebView2 runtime.
-- Packaging is continuous: keep the package buildable at every checkpoint, and validate it on a clean Windows VM before calling a milestone done.
+- Keep the portable package small and self-contained for its own runtime: it must run without Qt, Python, a Visual C++ redistributable, `PATH` entries, or a system-installed WebView2 runtime.
+- Ship only the executable, Qt, `libmpv`, `WebView2Loader.dll`, and compiler runtime libraries. Do not ship `yt-dlp.exe`, `ffmpeg.exe`, or the WebView2 runtime; the application installs those on demand under its data directory.
+- Packaging is continuous: keep the package buildable at every checkpoint, and validate it on a clean Windows VM before calling a milestone done. On a clean offline machine the app must open and report the missing components.
 
 ## Logging and diagnostics
 
@@ -188,7 +197,7 @@ Model these concepts separately: `Channel` (local ID, platform, canonical URL, p
 
 - Do not test UI/UX yourself with simulated mouse or keyboard input, including scripted cursor movement, clicks, or synthetic input events. Ask the user to verify interactive UI behavior manually.
 - Framework: Qt Test. Tests are separate CMake targets and are not shipped in the package.
-- Cover URL recognition and channel identity parsing per platform, status lookup source parsing and the `yt-dlp` fallback, avatar lookup sources and persistence, sorting (online first, then case-insensitive name, then platform/ID), duplicate detection, quality mapping, layout-tree operations (split, remove, collapse, ratios, rectangle computation), staleness policy, settings persistence and legacy configuration migration, and database migrations.
+- Cover URL recognition and channel identity parsing per platform, status lookup source parsing and the `yt-dlp` fallback, component release parsing, download verification, atomic component activation/removal, path precedence, chat disabled without a runtime, avatar lookup sources and persistence, sorting (online first, then case-insensitive name, then platform/ID), duplicate detection, quality mapping, layout-tree operations (split, remove, collapse, ratios, rectangle computation), staleness policy, settings persistence and legacy configuration migration, and database migrations.
 - Cover DVR segment ranges, retention and pinning, playlist generation, recorder arguments, and all three playback modes against a fake recorder and fake backend, including seeking, pausing, source switches, recorder failure, and cleanup.
 - Test `PlayerManager` against an `IPlayerBackend` fake. The real libmpv backend is exercised through integration, not unit tests.
 - No CI in v1; tests run locally from the build directory and must pass before a checkpoint commit.
@@ -254,7 +263,7 @@ You do not need permission to commit or to undo your own work. Do it deliberatel
 ### Repository hygiene
 
 - `.gitignore` must exclude at least: build directories, `third_party/`, `config.ini`, `*.db`, `logs/`, and IDE/OS artifacts.
-- Do not commit third-party binaries (`yt-dlp.exe`, `ffmpeg.exe`, libmpv DLLs) into Git. `tools/fetch-deps.ps1` downloads pinned versions into `third_party/`; the pins and their hashes are committed in `third_party/versions.json`.
+- Do not commit third-party binaries (`yt-dlp.exe`, `ffmpeg.exe`, libmpv DLLs, WebView2 runtime) into Git. `tools/fetch-deps.ps1` downloads the pinned build dependencies into `third_party/`; the pins and their hashes are committed in `third_party/versions.json`. Runtime components are resolved by the application at install time instead of being pinned in the repository.
 - Do not commit cookies files, tokens, credentials, or the local database.
 - Local commits and rollbacks of your own work are autonomous (see above). Pushing, force-pushing, amending pushed commits, rewriting shared history, and changing remotes require an explicit request.
 
