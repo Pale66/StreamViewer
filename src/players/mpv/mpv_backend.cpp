@@ -39,7 +39,7 @@ MpvBackend::MpvBackend(QString ytdlpPath, QString cookiesFile, QObject* parent)
     mpv_set_option_string(m_mpv, "input-vo-keyboard", "no");
     mpv_set_option_string(m_mpv, "hwdec", "auto-safe");
     mpv_set_option_string(m_mpv, "msg-level", "all=warn");
-    mpv_set_option_string(m_mpv, "audio-client-name", "Stream Viewer");
+    mpv_set_option_string(m_mpv, "audio-client-name", "StreamTile");
     mpv_set_option_string(m_mpv, "volume", "100");
 
     if (!m_ytdlpPath.isEmpty() && QFileInfo::exists(m_ytdlpPath)) {

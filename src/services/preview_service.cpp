@@ -379,7 +379,7 @@ void PreviewService::startResolve(Entry& entry)
 void PreviewService::startThumbnail(Entry& entry)
 {
     QNetworkRequest request{QUrl(entry.imageUrl)};
-    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("StreamViewer/0.1"));
+    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("StreamTile/0.1"));
     request.setTransferTimeout(10000);
     request.setMaximumRedirectsAllowed(5);
     // Live thumbnails change server-side; never serve a cached response.

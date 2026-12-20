@@ -229,11 +229,11 @@ void DvrTest::buildsRecorderArgumentsForSplitInputs()
     }
 
     MediaInput video = makeInput(QStringLiteral("https://cdn.example/video.m3u8"), true, false);
-    video.httpHeaders.insert(QStringLiteral("User-Agent"), QStringLiteral("StreamViewer/1.0"));
+    video.httpHeaders.insert(QStringLiteral("User-Agent"), QStringLiteral("StreamTile/1.0"));
     video.httpHeaders.insert(QStringLiteral("Referer"), QStringLiteral("https://player.example/"));
     video.httpHeaders.insert(QStringLiteral("Origin"), QStringLiteral("https://player.example"));
     MediaInput audio = makeInput(QStringLiteral("https://cdn.example/audio.m3u8"), false, true);
-    audio.httpHeaders.insert(QStringLiteral("User-Agent"), QStringLiteral("StreamViewer/1.0"));
+    audio.httpHeaders.insert(QStringLiteral("User-Agent"), QStringLiteral("StreamTile/1.0"));
 
     const QString directory = root.filePath(QStringLiteral("session-arguments"));
     const QStringList arguments = buildDvrRecorderArguments({video, audio}, directory, cookiesPath);
@@ -242,7 +242,7 @@ void DvrTest::buildsRecorderArgumentsForSplitInputs()
     QVERIFY(arguments.contains(QStringLiteral("-nostdin")));
     QCOMPARE(arguments.count(QStringLiteral("-user_agent")), 2);
     QCOMPARE(arguments.value(indexOfArgument(arguments, QStringLiteral("-user_agent")) + 1),
-             QStringLiteral("StreamViewer/1.0"));
+             QStringLiteral("StreamTile/1.0"));
 
     const int headersIndex = indexOfArgument(arguments, QStringLiteral("-headers"));
     QVERIFY(headersIndex >= 0);

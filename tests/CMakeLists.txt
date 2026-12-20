@@ -8,7 +8,7 @@ if(NOT _qt_core_imported)
 endif()
 get_filename_component(QT_RUNTIME_BIN "${_qt_core_imported}" DIRECTORY)
 
-set(STREAMVIEWER_TESTS
+set(STREAMTILE_TESTS
     test_platform
     test_layout
     test_quality
@@ -30,12 +30,12 @@ set(STREAMVIEWER_TESTS
     test_status
 )
 
-foreach(test_name IN LISTS STREAMVIEWER_TESTS)
+foreach(test_name IN LISTS STREAMTILE_TESTS)
     qt_add_executable(${test_name} "${test_name}.cpp")
-    # Deliberately not linking streamviewer_mpv or streamviewer_ui: the tests
+    # Deliberately not linking streamtile_mpv or streamtile_ui: the tests
     # cover the core and never load libmpv, which needs Vulkan and OpenGL at
     # process start.
-    target_link_libraries(${test_name} PRIVATE streamviewer_core Qt6::Test)
+    target_link_libraries(${test_name} PRIVATE streamtile_core Qt6::Test)
 
     add_test(NAME ${test_name} COMMAND ${test_name})
     set_tests_properties(${test_name} PROPERTIES

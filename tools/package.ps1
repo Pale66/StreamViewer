@@ -28,7 +28,7 @@ $ErrorActionPreference = 'Stop'
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $ThirdParty = Join-Path $RepoRoot 'third_party'
-$AppName = 'StreamViewer'
+$AppName = 'StreamTile'
 
 function Write-Step([string]$Message) {
     Write-Host "==> $Message" -ForegroundColor Cyan

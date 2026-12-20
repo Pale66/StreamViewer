@@ -100,7 +100,7 @@ bool Application::initialize(QString* error)
     m_statusService.recheckAll();
     m_statusService.start();
 
-    qInfo("Stream Viewer initialized with %lld saved channel(s).",
+    qInfo("StreamTile initialized with %lld saved channel(s).",
           static_cast<long long>(m_catalog.channels().size()));
     return true;
 }
@@ -119,7 +119,7 @@ void Application::shutdown()
     }
     m_shutdown = true;
 
-    qInfo("Shutting down Stream Viewer.");
+    qInfo("Shutting down StreamTile.");
     m_previewService.setActive(false);
     m_statusService.stop();
     m_componentService.shutdown();

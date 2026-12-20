@@ -59,10 +59,10 @@ jobs:
         shell: pwsh
         run: |
           $tag = $env:GITHUB_SHA.Substring(0, 7)
-          $zip = Join-Path $env:RUNNER_TEMP "StreamViewer-$tag.zip"
+          $zip = Join-Path $env:RUNNER_TEMP "StreamTile-$tag.zip"
           # bsdtar is part of Windows and picks the archive format from the
           # extension; Compress-Archive is far slower on a package of this size.
-          tar.exe -a -cf $zip -C dist "StreamViewer-$($env:CONFIGURATION)"
+          tar.exe -a -cf $zip -C dist "StreamTile-$($env:CONFIGURATION)"
           if ($LASTEXITCODE -ne 0) { throw 'Creating the package archive failed.' }
 
           "RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
@@ -89,9 +89,9 @@ jobs:
           - Branch: ``$env:GITHUB_REF_NAME``
           - Workflow run: $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID
 
-          The asset is the portable folder: extract it and run ``StreamViewer.exe``.
+          The asset is the portable folder: extract it and run ``StreamTile.exe``.
           Nothing else has to be installed on the target machine. On first launch
-          Stream Viewer downloads yt-dlp and FFmpeg into its local application data
+          StreamTile downloads yt-dlp and FFmpeg into its local application data
           folder; the optional WebView2 runtime is installed from Settings > Components.
           "@
 
@@ -104,6 +104,6 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Updating release $tag failed." }
           }
           else {
-            gh release create $tag $zip --target $sha --title "StreamViewer $tag" --notes $notes
+            gh release create $tag $zip --target $sha --title "StreamTile $tag" --notes $notes
             if ($LASTEXITCODE -ne 0) { throw "Creating release $tag failed." }
           }

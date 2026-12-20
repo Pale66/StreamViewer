@@ -248,7 +248,7 @@ void QualityTest::stalenessUsesExtractionTime()
 void QualityTest::capturesSelectedFormatsForRecording()
 {
     QJsonObject headers;
-    headers.insert(QStringLiteral("User-Agent"), QStringLiteral("StreamViewer/1.0"));
+    headers.insert(QStringLiteral("User-Agent"), QStringLiteral("StreamTile/1.0"));
     headers.insert(QStringLiteral("Referer"), QStringLiteral("https://player.example/watch"));
 
     QJsonObject video;
@@ -277,7 +277,7 @@ void QualityTest::capturesSelectedFormatsForRecording()
     QVERIFY(parsed.stream.recordingInputs.at(0).hasVideo);
     QVERIFY(!parsed.stream.recordingInputs.at(0).hasAudio);
     QCOMPARE(parsed.stream.recordingInputs.at(0).httpHeaders.value(QStringLiteral("User-Agent")),
-             QStringLiteral("StreamViewer/1.0"));
+             QStringLiteral("StreamTile/1.0"));
     QCOMPARE(parsed.stream.recordingInputs.at(0).httpHeaders.value(QStringLiteral("Referer")),
              QStringLiteral("https://player.example/watch"));
     QCOMPARE(parsed.stream.recordingInputs.at(1).url, QStringLiteral("https://cdn.example/audio.m3u8"));

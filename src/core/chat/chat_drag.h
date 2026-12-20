@@ -7,7 +7,7 @@
 // create an independent chat tile on the nearest side.
 namespace new_chat_drag {
 
-inline const QString kMimeType = QStringLiteral("application/x-streamviewer-new-chat");
+inline const QString kMimeType = QStringLiteral("application/x-streamtile-new-chat");
 
 QByteArray encodeNewChat();
 bool decodeNewChat(const QByteArray& payload);

@@ -1,8 +1,8 @@
-# Stream Viewer
+# StreamTile
 
 A local Windows desktop application for browsing and watching live streams from Twitch, Kick, and YouTube, including a tiling multi-stream workspace.
 
-The repository directory is named `StreamDVR_proto` for historical reasons. "DVR" is an optional, session-only recording buffer that lets a pane seek within what it has recorded since playback started. It is not a recording library: permanent recordings and clip export are out of scope.
+"DVR" is an optional, session-only recording buffer that lets a pane seek within what it has recorded since playback started. It is not a recording library: permanent recordings and clip export are out of scope.
 
 Development rules and architectural constraints live in [AGENTS.md](AGENTS.md).
 
@@ -92,12 +92,12 @@ If recording fails before a buffer exists in `buffer` mode, the pane falls back 
 - The **Settings** button in the top bar of the full-page channel browser opens a simple settings page with three tabs: **General**, **Components**, and **Logs**.
 - The **General** tab mirrors the settings sections and keys with UI controls grouped under `[ui]`, `[preview]`, `[status]`, `[media]`, `[webview]`, `[playback]`, `[network]`, and `[avatars]`. Numeric fields show their accepted range next to the key and in the tooltip. The `[preview]` section also contains per-platform checkboxes to disable Twitch, Kick, or YouTube preview fetching independently. The **Refresh now** button under cached avatars re-fetches every saved channel's avatar immediately in the background, keeping the current images until the new ones arrive. `media/ytdlp_path`, `media/ffmpeg_path`, and `webview/runtime_path` are explicit custom path overrides; leaving them empty uses the app-managed component.
 - The **Components** tab manages the on-demand `yt-dlp`, FFmpeg, and optional WebView2 Fixed Version runtime downloads under `<application directory>\Third party\<component>\<version>` (resolved through a `current` marker). Each component shows its installed version or custom override path, current phase, download progress, and errors, with **Install**, **Check for updates**, **Cancel**, and **Remove** actions. Install actions are disabled while a custom override is configured. Missing `yt-dlp` and FFmpeg are installed automatically in the background at startup unless overridden; updates and the WebView2 runtime are only installed when requested. Downloads come directly over HTTPS from the official upstream releases (GitHub `yt-dlp` release, GitHub BtbN FFmpeg-Builds shared Windows zip, and Microsoft's WebView2 Fixed Version runtime page), are verified with SHA-256 when the upstream publishes a digest, are extracted with the inbox Windows `tar.exe`/`expand.exe` into a staging folder, and are activated atomically with the previous version kept until commit. Cancellation and removal clean temporary downloads and use the component store only. The WebView2 runtime can be removed only while no chat tiles are open; removal releases WebView2 resources first and is refused otherwise.
-- The **Logs** tab holds the `[logging] level` control and a read-only view of `streamviewer.log` plus the rotated `.1`-`.3` files. A file picker selects the log, **Follow** refreshes it about once per second while the tab is visible, **Refresh** reloads once, and **Open folder** shows the log directory. The viewer keeps the last 5000 lines and stays at the bottom only when it is already there, so scrolling back to read does not jump.
+- The **Logs** tab holds the `[logging] level` control and a read-only view of `streamtile.log` plus the rotated `.1`-`.3` files. A file picker selects the log, **Follow** refreshes it about once per second while the tab is visible, **Refresh** reloads once, and **Open folder** shows the log directory. The viewer keeps the last 5000 lines and stays at the bottom only when it is already there, so scrolling back to read does not jump.
 - Saving writes the settings to the SQLite `settings` table and changes take effect on the next launch. Component installation, update checks, cancellation, and removal from the **Components** tab apply to the current session immediately (playback and preview tools are resolved for each new job, and chat availability updates when the WebView2 runtime is installed or removed).
 - The bottom of the page shows the Git commit the build came from (with a `-dirty` suffix when tracked files had uncommitted changes) and the local build timestamp.
 - On upgrade from an earlier version, an existing `config.ini` is imported once into an empty settings table. The database is authoritative afterwards, and `config.ini` is no longer written.
 
-## Using Stream Viewer
+## Using StreamTile
 
 To add a channel, paste its URL into the input above the channel list and press Enter or click **Add**. The channel is saved locally immediately. The toggle button in the top-left corner of the Player page opens or closes the one-column sidebar; the expand button at its bottom opens the full-page browser.
 
@@ -111,11 +111,11 @@ Use **Maximize** to focus on one stream inside the application window, or **Full
 
 Use **Pause** to hold a pane temporarily and resume it instantly, or **Stop** to end its playback while keeping the pane; **Play** after a stop reloads the stream at the live edge. Use **Restart** to stop the stream and resolve it again from scratch. Use **Disconnect** when you want to remove it from the workspace. Closing the last pane leaves a valid empty Player page.
 
-Open the full-page channel browser and click **Settings** to edit the application settings on the **General** tab. The **Components** tab installs, updates, cancels, or removes the app-managed `yt-dlp`, FFmpeg, and optional WebView2 runtime, showing versions, progress, and errors. The **Logs** tab shows the application log read-only, with a picker for the current and previous log files, a **Follow** toggle, **Refresh**, and **Open folder**. Save the page and restart Stream Viewer to apply settings changes, including the logging level; component actions take effect immediately.
+Open the full-page channel browser and click **Settings** to edit the application settings on the **General** tab. The **Components** tab installs, updates, cancels, or removes the app-managed `yt-dlp`, FFmpeg, and optional WebView2 runtime, showing versions, progress, and errors. The **Logs** tab shows the application log read-only, with a picker for the current and previous log files, a **Follow** toggle, **Refresh**, and **Open folder**. Save the page and restart StreamTile to apply settings changes, including the logging level; component actions take effect immediately.
 
 ## Runtime requirements
 
-The shipped portable folder contains only Stream Viewer, Qt, `libmpv`, `WebView2Loader.dll`, the compiler runtime DLLs, and an empty `Third party` folder. It must run on a clean Windows 10/11 x64 machine with nothing preinstalled:
+The shipped portable folder contains only StreamTile, Qt, `libmpv`, `WebView2Loader.dll`, the compiler runtime DLLs, and an empty `Third party` folder. It must run on a clean Windows 10/11 x64 machine with nothing preinstalled:
 
 - No Qt installation.
 - No Python interpreter.
@@ -213,16 +213,16 @@ The build produces four static libraries, and only the application links all of 
 
 | Target | Sources | Notes |
 | --- | --- | --- |
-| `streamviewer_core` | `core/`, `database/`, `platforms/`, `services/`, `app/config.cpp`, `app/logging.cpp` | Domain logic, extraction, persistence. No Qt Widgets, no libmpv, no WebView2. |
-| `streamviewer_mpv` | `players/mpv/` | The only target that includes `mpv/client.h`. |
-| `streamviewer_webview` | `webview/` | The only target that includes WebView2 COM and native window hosting; used only for chat tiles. Links the SDK loader; the runtime is installed on demand. |
-| `streamviewer_ui` | `ui/` | Widgets, layering, panes; depends on the targets above. |
+| `streamtile_core` | `core/`, `database/`, `platforms/`, `services/`, `app/config.cpp`, `app/logging.cpp` | Domain logic, extraction, persistence. No Qt Widgets, no libmpv, no WebView2. |
+| `streamtile_mpv` | `players/mpv/` | The only target that includes `mpv/client.h`. |
+| `streamtile_webview` | `webview/` | The only target that includes WebView2 COM and native window hosting; used only for chat tiles. Links the SDK loader; the runtime is installed on demand. |
+| `streamtile_ui` | `ui/` | Widgets, layering, panes; depends on the targets above. |
 
 The split exists so the tests never link libmpv: the pinned libmpv build imports `vulkan-1.dll` at load time, and a headless CI runner has no Vulkan loader.
 
 ## Tests
 
-Tests are Qt Test executables built with the `dev` preset (`STREAMVIEWER_BUILD_TESTS` defaults to `ON`) and are not shipped in the package. They link `streamviewer_core` only, so they run headless and do not need libmpv, a GPU, or a display.
+Tests are Qt Test executables built with the `dev` preset (`STREAMTILE_BUILD_TESTS` defaults to `ON`) and are not shipped in the package. They link `streamtile_core` only, so they run headless and do not need libmpv, a GPU, or a display.
 
 ```powershell
 cmake --preset dev
@@ -238,7 +238,7 @@ Coverage includes URL recognition and channel identity parsing for all three pla
 pwsh -File tools/package.ps1
 ```
 
-The script copies the executable into `dist/StreamViewer-Release/`, runs `windeployqt --compiler-runtime`, bundles `libmpv-2.dll` and `WebView2Loader.dll`, creates the empty `Third party` folder, and copies the required Visual C++ runtime DLLs from the Visual Studio redistributable folder when `windeployqt` cannot locate them. Packaging fails if those DLLs are still missing, because the package would not start on a clean machine. It does not bundle `yt-dlp.exe`, `ffmpeg.exe`, or a `WebView2Runtime/` folder; those are downloaded on demand by the application into `Third party`. The resulting package is therefore much smaller than the old full-binary bundle.
+The script copies the executable into `dist/StreamTile-Release/`, runs `windeployqt --compiler-runtime`, bundles `libmpv-2.dll` and `WebView2Loader.dll`, creates the empty `Third party` folder, and copies the required Visual C++ runtime DLLs from the Visual Studio redistributable folder when `windeployqt` cannot locate them. Packaging fails if those DLLs are still missing, because the package would not start on a clean machine. It does not bundle `yt-dlp.exe`, `ffmpeg.exe`, or a `WebView2Runtime/` folder; those are downloaded on demand by the application into `Third party`. The resulting package is therefore much smaller than the old full-binary bundle.
 
 The result must be verified on a clean Windows VM before a milestone is considered done. On a clean offline machine the app must open and report the missing components; on first run with internet, missing `yt-dlp` and FFmpeg install in the background and the WebView2 runtime remains an explicit install action in Settings.
 
@@ -259,7 +259,7 @@ CI only covers building, unit tests, and packaging. Live playback and the behavi
 
 ## Configuration
 
-Application settings are stored in the SQLite `settings` table in `%LOCALAPPDATA%\StreamViewer\channels.db` as `section/key` rows. The **General** tab of the **Settings** page in the full-page channel browser mirrors the sections and keys below, except that `logging/level` is on the **Logs** tab; saving writes the database from either tab, and changes take effect after restarting the application. The **Components** tab manages runtime component downloads and takes effect immediately. Missing keys fall back to the defaults, and unknown keys are preserved. On upgrade from an earlier version, an existing `config.ini` next to the executable (or in `%LOCALAPPDATA%\StreamViewer`) is imported once into an empty settings table; it is not written afterwards.
+Application settings are stored in the SQLite `settings` table in `%LOCALAPPDATA%\StreamTile\channels.db` as `section/key` rows. The **General** tab of the **Settings** page in the full-page channel browser mirrors the sections and keys below, except that `logging/level` is on the **Logs** tab; saving writes the database from either tab, and changes take effect after restarting the application. The **Components** tab manages runtime component downloads and takes effect immediately. Missing keys fall back to the defaults, and unknown keys are preserved. On upgrade from an earlier version, an existing `config.ini` next to the executable (or in `%LOCALAPPDATA%\StreamTile`) is imported once into an empty settings table; it is not written afterwards.
 
 | Section | Key | Default | Meaning |
 | --- | --- | --- | --- |
@@ -287,9 +287,9 @@ Application settings are stored in the SQLite `settings` table in `%LOCALAPPDATA
 
 Runtime tool resolution checks the explicit override first (when non-empty), then the app-managed component under `<application directory>\Third party\<component>\<version>` via the `current` marker, and otherwise reports the tool as missing; it never falls back to a binary next to the executable. Paths are resolved per job, so a component installed from Settings becomes usable without restarting. If `ffmpeg` is missing, preview frame capture is skipped and DVR reports unavailable/falls back according to its mode rules; if `yt-dlp` is missing, status probes, stream extraction, and preview resolution fail with actionable errors and can be retried after installation.
 
-Logs are written to `%LOCALAPPDATA%\StreamViewer\logs` with rotation. Failed `yt-dlp` and FFmpeg invocations are logged with their command line, exit code, and a bounded amount of stderr. Component downloads, checksum verification, extraction, activation, cancellation, and removal are logged as well. The **Logs** tab in Settings reads the current and rotated logs read-only without interrupting the logger.
+Logs are written to `%LOCALAPPDATA%\StreamTile\logs` with rotation. Failed `yt-dlp` and FFmpeg invocations are logged with their command line, exit code, and a bounded amount of stderr. Component downloads, checksum verification, extraction, activation, cancellation, and removal are logged as well. The **Logs** tab in Settings reads the current and rotated logs read-only without interrupting the logger.
 
-The channel list, cached profile avatars, and settings live under `%LOCALAPPDATA%\StreamViewer`. Components live in `Third party` next to `StreamViewer.exe`; the application creates the folder at startup if it is missing, so the application directory must be writable. Component versions are installed with staged extraction and atomic activation; the last working version is preserved on failure, and only application-owned component directories are removed. The database schema is versioned and migrated on startup. Stored avatars are rendered immediately at startup and refreshed in the background after their cache lifetime expires; a failed refresh keeps the last good image.
+The channel list, cached profile avatars, and settings live under `%LOCALAPPDATA%\StreamTile`. Components live in `Third party` next to `StreamTile.exe`; the application creates the folder at startup if it is missing, so the application directory must be writable. Component versions are installed with staged extraction and atomic activation; the last working version is preserved on failure, and only application-owned component directories are removed. The database schema is versioned and migrated on startup. Stored avatars are rendered immediately at startup and refreshed in the background after their cache lifetime expires; a failed refresh keeps the last good image.
 
 ## Limitations
 

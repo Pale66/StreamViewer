@@ -1,5 +1,5 @@
 <RCC>
     <qresource prefix="/icons">
-        <file alias="StreamViewer.png">icons/StreamViewer-256.png</file>
+        <file alias="StreamTile.png">icons/StreamTile-256.png</file>
     </qresource>
 </RCC>

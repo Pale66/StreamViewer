@@ -18,7 +18,7 @@ namespace {
 // Platform pages only hand their embedded data to a browser-like client.
 constexpr char kBrowserUserAgent[] =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
-    "Chrome/131.0.0.0 Safari/537.36 StreamViewer/0.1";
+    "Chrome/131.0.0.0 Safari/537.36 StreamTile/0.1";
 
 constexpr int kLookupPayloadLimit = 4 * 1024 * 1024;
 

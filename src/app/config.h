@@ -76,7 +76,7 @@ public:
     static QHash<QString, QString> toValues(const Config& config);
 
     // Legacy config.ini location used for one-time migration: next to the
-    // executable when it exists there, otherwise in %LOCALAPPDATA%\StreamViewer.
+    // executable when it exists there, otherwise in %LOCALAPPDATA%\StreamTile.
     static QString legacyPath();
 
     static QString appDataDir();

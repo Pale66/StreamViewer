@@ -261,7 +261,7 @@ void WebView2Runtime::startEnvironment()
     if (m_impl->profileDir.isEmpty()) {
         const QString base = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
         m_impl->profileDir = QDir(base).filePath(
-            QStringLiteral("StreamViewer/webview2-%1").arg(
+            QStringLiteral("StreamTile/webview2-%1").arg(
                 QUuid::createUuid().toString(QUuid::WithoutBraces)));
     }
     if (!QDir().mkpath(m_impl->profileDir)) {

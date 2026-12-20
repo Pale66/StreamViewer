@@ -152,7 +152,7 @@ SettingsPage::SettingsPage(SettingsStore& settingsStore, const Config& initialCo
     root->addWidget(title);
 
     auto* hint = new QLabel(QStringLiteral(
-        "Settings are stored in the local database. Changes take effect after restarting Stream Viewer."));
+        "Settings are stored in the local database. Changes take effect after restarting StreamTile."));
     hint->setWordWrap(true);
     hint->setStyleSheet(QStringLiteral("color: #8f96a3;"));
     root->addWidget(hint);
@@ -337,7 +337,7 @@ SettingsPage::SettingsPage(SettingsStore& settingsStore, const Config& initialCo
     auto* componentsHint = new QLabel(QStringLiteral(
         "Missing yt-dlp and FFmpeg are installed automatically at startup. Updates and the "
         "optional WebView2 runtime are installed only when you ask. Downloads come from the "
-        "official upstream releases into the Third party folder next to StreamViewer.exe, and "
+        "official upstream releases into the Third party folder next to StreamTile.exe, and "
         "progress is shown below."),
         componentsTab);
     componentsHint->setWordWrap(true);
@@ -726,7 +726,7 @@ void SettingsPage::save()
     }
     m_config = config;
     refreshComponents();
-    showNotice(QStringLiteral("Settings saved. Restart Stream Viewer to apply changes."), false);
+    showNotice(QStringLiteral("Settings saved. Restart StreamTile to apply changes."), false);
 }
 
 void SettingsPage::showNotice(const QString& message, bool error)
@@ -823,7 +823,7 @@ void SettingsPage::updateComponent(ComponentKind kind)
     widgets.remove->setEnabled(!busy && state.installed());
 
     const QString overrideTip = QStringLiteral(
-        "A custom path override is configured in General. Clear it and restart Stream Viewer "
+        "A custom path override is configured in General. Clear it and restart StreamTile "
         "to manage the app-managed %1 copy.").arg(name);
     widgets.install->setToolTip(
         hasOverride

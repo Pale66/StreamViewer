@@ -43,11 +43,11 @@ void applyDarkPalette()
 int main(int argc, char* argv[])
 {
     QApplication application(argc, argv);
-    QCoreApplication::setApplicationName(QStringLiteral("StreamViewer"));
-    QGuiApplication::setApplicationDisplayName(QStringLiteral("Stream Viewer"));
+    QCoreApplication::setApplicationName(QStringLiteral("StreamTile"));
+    QGuiApplication::setApplicationDisplayName(QStringLiteral("StreamTile"));
     QCoreApplication::setApplicationVersion(QStringLiteral("0.1.0"));
-    QCoreApplication::setOrganizationName(QStringLiteral("StreamViewer"));
-    QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/StreamViewer.png")));
+    QCoreApplication::setOrganizationName(QStringLiteral("StreamTile"));
+    QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/StreamTile.png")));
 
     applyDarkPalette();
 
@@ -55,12 +55,12 @@ int main(int argc, char* argv[])
     QString error;
     if (!database.open(&error)) {
         qCritical("Could not open the settings database: %s", qPrintable(error));
-        QMessageBox::critical(nullptr, QStringLiteral("Stream Viewer"), error);
+        QMessageBox::critical(nullptr, QStringLiteral("StreamTile"), error);
         return 1;
     }
     if (!database.migrate(&error)) {
         qCritical("Could not prepare the settings database: %s", qPrintable(error));
-        QMessageBox::critical(nullptr, QStringLiteral("Stream Viewer"), error);
+        QMessageBox::critical(nullptr, QStringLiteral("StreamTile"), error);
         return 1;
     }
 
@@ -68,12 +68,12 @@ int main(int argc, char* argv[])
     Config config;
     if (!settings.loadOrMigrate(Config::legacyPath(), config, &error)) {
         qCritical("Could not load the settings: %s", qPrintable(error));
-        QMessageBox::critical(nullptr, QStringLiteral("Stream Viewer"), error);
+        QMessageBox::critical(nullptr, QStringLiteral("StreamTile"), error);
         return 1;
     }
 
     Logger::install(config);
-    qInfo("Starting Stream Viewer 0.1.0 (database: %s, log: %s)",
+    qInfo("Starting StreamTile 0.1.0 (database: %s, log: %s)",
           qPrintable(database.path()),
           qPrintable(Logger::currentLogFile()));
 
@@ -82,7 +82,7 @@ int main(int argc, char* argv[])
         Application core(config, std::move(database));
         if (!core.initialize(&error)) {
             qCritical("Startup failed: %s", qPrintable(error));
-            QMessageBox::critical(nullptr, QStringLiteral("Stream Viewer"), error);
+            QMessageBox::critical(nullptr, QStringLiteral("StreamTile"), error);
             Logger::shutdown();
             return 1;
         }

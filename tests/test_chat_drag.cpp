@@ -17,7 +17,7 @@ void ChatDragTest::roundTripNewChat()
     QVERIFY(!payload.isEmpty());
     QVERIFY(new_chat_drag::decodeNewChat(payload));
 
-    QCOMPARE(new_chat_drag::kMimeType, QStringLiteral("application/x-streamviewer-new-chat"));
+    QCOMPARE(new_chat_drag::kMimeType, QStringLiteral("application/x-streamtile-new-chat"));
 }
 
 void ChatDragTest::rejectsInvalidPayloads()

@@ -19,7 +19,7 @@ namespace {
 constexpr double kBufferLiveToleranceSeconds = 3.0;
 constexpr double kHeadSafetySeconds = 0.05;
 constexpr int kDvrUpdateIntervalMs = 250;
-constexpr const char* kSessionMarkerName = ".streamviewer-dvr";
+constexpr const char* kSessionMarkerName = ".streamtile-dvr";
 
 bool dvrStateEquals(const DvrPlaybackState& first, const DvrPlaybackState& second)
 {

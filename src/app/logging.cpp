@@ -145,7 +145,7 @@ QString Logger::logDirectory()
 
 QString Logger::currentLogFile()
 {
-    return QDir(logDirectory()).filePath(QStringLiteral("streamviewer.log"));
+    return QDir(logDirectory()).filePath(QStringLiteral("streamtile.log"));
 }
 
 void Logger::install(const Config& config)
@@ -161,7 +161,7 @@ void Logger::install(const Config& config)
     }
     QDir().mkpath(g_logDir);
 
-    g_file.setFileName(QDir(g_logDir).filePath(QStringLiteral("streamviewer.log")));
+    g_file.setFileName(QDir(g_logDir).filePath(QStringLiteral("streamtile.log")));
     const bool opened = g_file.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text);
     Q_UNUSED(opened);
 

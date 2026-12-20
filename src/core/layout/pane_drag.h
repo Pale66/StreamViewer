@@ -8,7 +8,7 @@
 // pane. The payload is the opaque layout-tree leaf ID.
 namespace pane_drag {
 
-inline const QString kMimeType = QStringLiteral("application/x-streamviewer-pane-id");
+inline const QString kMimeType = QStringLiteral("application/x-streamtile-pane-id");
 
 QByteArray encodePaneId(const QString& paneId);
 bool decodePaneId(const QByteArray& payload, QString* paneId);

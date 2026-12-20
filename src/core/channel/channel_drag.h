@@ -7,7 +7,7 @@
 // MIME payload used when dragging a channel from the browser onto a player.
 namespace channel_drag {
 
-inline const QString kMimeType = QStringLiteral("application/x-streamviewer-channel-id");
+inline const QString kMimeType = QStringLiteral("application/x-streamtile-channel-id");
 
 QByteArray encodeChannelId(qint64 channelId);
 bool decodeChannelId(const QByteArray& payload, qint64* channelId);

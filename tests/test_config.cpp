@@ -471,7 +471,7 @@ void ConfigTest::resolvesDvrSettings()
 {
     Config config;
     QCOMPARE(config.dvrRoot(),
-             QDir(QDir::tempPath()).filePath(QStringLiteral("StreamViewer/dvr")));
+             QDir(QDir::tempPath()).filePath(QStringLiteral("StreamTile/dvr")));
 
     config.dvr.directory = QStringLiteral("C:/capture/dvr/");
     QCOMPARE(config.dvrRoot(), QDir::cleanPath(QStringLiteral("C:/capture/dvr/")));

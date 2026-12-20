@@ -37,7 +37,7 @@ void LogReaderTest::readsWholeSmallFile()
 {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    const QString path = writeLog(dir, QStringLiteral("streamviewer.log"),
+    const QString path = writeLog(dir, QStringLiteral("streamtile.log"),
                                   QByteArrayLiteral("first\nsecond\nthird\n"));
 
     const LogReader::Tail tail = LogReader::readTail(path, 100);
@@ -55,7 +55,7 @@ void LogReaderTest::keepsOnlyTheTailLines()
     for (int index = 0; index < 10; ++index) {
         contents += QStringLiteral("line %1\n").arg(index).toUtf8();
     }
-    const QString path = writeLog(dir, QStringLiteral("streamviewer.log"), contents);
+    const QString path = writeLog(dir, QStringLiteral("streamtile.log"), contents);
 
     const LogReader::Tail tail = LogReader::readTail(path, 3);
     QVERIFY(tail.exists);
@@ -71,7 +71,7 @@ void LogReaderTest::startsByteWindowOnALineBoundary()
     for (int index = 0; index < 50; ++index) {
         contents += QByteArrayLiteral("aaaaaaaaaa\n");
     }
-    const QString path = writeLog(dir, QStringLiteral("streamviewer.log"), contents);
+    const QString path = writeLog(dir, QStringLiteral("streamtile.log"), contents);
 
     const LogReader::Tail tail = LogReader::readTail(path, 100, 25);
     QVERIFY(tail.exists);
@@ -88,7 +88,7 @@ void LogReaderTest::normalizesCrlfAndTrailingNewline()
 {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    const QString path = writeLog(dir, QStringLiteral("streamviewer.log"),
+    const QString path = writeLog(dir, QStringLiteral("streamtile.log"),
                                   QByteArrayLiteral("first\r\nsecond\r\n"));
 
     const LogReader::Tail tail = LogReader::readTail(path);
@@ -111,10 +111,10 @@ void LogReaderTest::listsRotatedFilesInOrder()
 {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    const QString current = writeLog(dir, QStringLiteral("streamviewer.log"), QByteArrayLiteral("a\n"));
+    const QString current = writeLog(dir, QStringLiteral("streamtile.log"), QByteArrayLiteral("a\n"));
     QVERIFY(!current.isEmpty());
-    QVERIFY(!writeLog(dir, QStringLiteral("streamviewer.log.1"), QByteArrayLiteral("b\n")).isEmpty());
-    QVERIFY(!writeLog(dir, QStringLiteral("streamviewer.log.2"), QByteArrayLiteral("c\n")).isEmpty());
+    QVERIFY(!writeLog(dir, QStringLiteral("streamtile.log.1"), QByteArrayLiteral("b\n")).isEmpty());
+    QVERIFY(!writeLog(dir, QStringLiteral("streamtile.log.2"), QByteArrayLiteral("c\n")).isEmpty());
 
     const QStringList files = LogReader::files(current);
     QCOMPARE(files.size(), 3);
@@ -125,7 +125,7 @@ void LogReaderTest::listsRotatedFilesInOrder()
 
 void LogReaderTest::namesCurrentAndRotatedFiles()
 {
-    const QString current = QStringLiteral("C:/logs/streamviewer.log");
+    const QString current = QStringLiteral("C:/logs/streamtile.log");
     QCOMPARE(LogReader::displayName(current, current), QStringLiteral("Current log"));
     QCOMPARE(LogReader::displayName(current + QStringLiteral(".1"), current),
              QStringLiteral("Previous log 1"));

@@ -72,7 +72,7 @@ MainWindow::MainWindow(const Config& config, SettingsStore& settingsStore, const
 
 void MainWindow::buildUi(const Config& config)
 {
-    setWindowTitle(QStringLiteral("Stream Viewer"));
+    setWindowTitle(QStringLiteral("StreamTile"));
     resize(1280, 800);
     setMinimumSize(900, 560);
 

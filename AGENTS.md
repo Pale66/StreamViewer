@@ -1,4 +1,4 @@
-# AGENTS.md — Stream Viewer
+# AGENTS.md — StreamTile
 
 Rules and architectural constraints for working on this repository. The user-facing
 overview, feature list, build steps, configuration defaults, and known limitations are
@@ -6,7 +6,7 @@ documented in [README.md](README.md); keep them there instead of duplicating the
 
 ## Terminology and scope
 
-- The product name is **Stream Viewer**. The repository directory `StreamDVR_proto` is historical.
+- The product name is **StreamTile**.
 - "DVR" is an optional, session-only recording buffer that lets a pane seek within what has been recorded since playback started. It is not a recording library or archive. Clip export and permanent recordings remain out of scope.
 - DVR has three user-selectable modes: off (existing direct playback), play from the recording (one network fetch and a small added delay), and direct playback plus a separate background recording (no added playback delay, about twice the network traffic).
 - The user-facing UI, all source comments, and all documentation are written in **English**.
@@ -51,7 +51,7 @@ documented in [README.md](README.md); keep them there instead of duplicating the
 - A chat tile's top bar holds its tabs plus maximize, full screen, and close controls. Empty space in that bar drags the tile through the common pane-drag path.
 - All chat tiles share one session-live WebView pool owned by `MultiViewPage`. Each open stream session keeps one shared live WebView even when unselected on any tile, so background chats keep receiving messages and switching tabs stays instant without reloading history. Each tile attaches the shared WebView for its selected tab, and only views attached to a visible tile's selected tab are visible. Unselected tabs must not be destroyed, recreated, or navigated when selection changes. If several tiles select the same session at once, extra tiles use temporary duplicate live WebViews while the conflict exists; when it ends, the duplicate closes and the shared view remains. If a session's resolved chat URL changes, its views are replaced without touching other sessions. Closing the last chat tile releases all chat WebViews and the WebView2 environment while keeping the app-run ephemeral profile for the next chat tile.
 - Chat browsing is anonymous and read-only: use an ephemeral browser profile per application run, never offer login, never send chat from the app, restrict top-level navigation to the provider's own chat page, open external links and new windows in the system browser, and deny all browser permission requests.
-- Chat tiles use the WebView2 runtime installed on demand under the application directory's `Third party` component store through the `streamviewer_webview` target; `WebView2Loader.dll` remains next to the executable. When no runtime is available, chat is disabled: **New chat** is disabled and no chat tiles can be created. Keep WebView2 COM and window lifecycle out of `streamviewer_core`; UI and tests depend on platform-agnostic chat metadata and URL sources.
+- Chat tiles use the WebView2 runtime installed on demand under the application directory's `Third party` component store through the `streamtile_webview` target; `WebView2Loader.dll` remains next to the executable. When no runtime is available, chat is disabled: **New chat** is disabled and no chat tiles can be created. Keep WebView2 COM and window lifecycle out of `streamtile_core`; UI and tests depend on platform-agnostic chat metadata and URL sources.
 - WebView child windows have native airspace above Qt-painted siblings. Hide native web content while a Qt drop preview overlays a chat tile and restore it afterwards without navigating or destroying the WebView.
 - Destroy shared WebView controllers deterministically when their stream session closes or the last chat tile closes, close tile-specific duplicates when their tile changes selection or closes, and destroy everything when the workspace closes or on application shutdown. Keep the ephemeral profile directory application-owned and remove it on shutdown; never leave `msedgewebview2` processes behind.
 
@@ -156,14 +156,14 @@ the pipeline.
 Model these concepts separately: `Channel` (local ID, platform, canonical URL, platform identifier, display name, online state, last check), `StreamInfo` (formats/qualities and extraction result), `PlayerSession` (session ID, channel ID, state, quality, volume, mute, backend), and `LayoutNode` (split orientation/ratio and children).
 
 - Never use a channel ID as a player-session ID. The model must allow more than one session per channel later, even though v1 does not expose duplicate playback.
-- SQLite database at `%LOCALAPPDATA%\StreamViewer\channels.db`.
+- SQLite database at `%LOCALAPPDATA%\StreamTile\channels.db`.
 - Versioned schema with migrations; store the schema version in the database.
 - The channel list, cached profile avatars, and application settings are persisted in SQLite. The last sidebar width is persisted as `ui/sidebar_width` in the settings table and restored on launch.
 
 ## Configuration
 
 - Application settings live in the SQLite `settings` table as `section/key` rows mirroring the former `config.ini` layout. Missing keys fall back to defaults; unknown keys are preserved.
-- A legacy `config.ini` next to the executable (or in `%LOCALAPPDATA%\StreamViewer`) is imported once into an empty settings table on upgrade. The database is authoritative afterwards; the file is no longer written.
+- A legacy `config.ini` next to the executable (or in `%LOCALAPPDATA%\StreamTile`) is imported once into an empty settings table on upgrade. The database is authoritative afterwards; the file is no longer written.
 - The full-page channel browser opens a simple settings page from its top bar with **General**, **Components**, and **Logs** tabs. The General tab mirrors the settings sections and keys with UI controls; saving writes the database from either tab and changes take effect on the next launch.
 - The Components tab shows `yt-dlp`, FFmpeg, and the optional WebView2 runtime with their installed version or custom path, progress, and errors. It offers explicit install / check-for-updates actions; updates are never checked automatically. The WebView2 runtime can be removed only while no chat tiles are open. Explicit path overrides in settings take precedence over the app-managed copy; there is no implicit fallback to binaries next to the executable.
 - The Logs tab holds the `logging/level` control and a read-only viewer for the current and rotated log files, with a file picker, a Follow toggle that polls about once per second only while the tab is visible, Refresh, and Open folder. The viewer keeps a bounded tail (last 5000 lines), reads the log without disturbing the logger, and auto-scrolls only when the view is already at the bottom. No log content is edited or deleted from the UI.
@@ -188,7 +188,7 @@ Model these concepts separately: `Channel` (local ID, platform, canonical URL, p
 
 ## Logging and diagnostics
 
-- Log files go to `%LOCALAPPDATA%\StreamViewer\logs` with rotation and a small retention limit.
+- Log files go to `%LOCALAPPDATA%\StreamTile\logs` with rotation and a small retention limit.
 - Log level comes from the stored `logging/level` setting.
 - Log every failed `yt-dlp` or FFmpeg invocation with its command line, exit code, and a bounded amount of stderr. Recorder startup and stall watchdogs count as failures; recording itself has no fixed total-duration timeout.
 - Surface pane errors in both the UI and the log with enough context to diagnose them.

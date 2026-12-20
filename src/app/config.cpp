@@ -56,7 +56,7 @@ QString Config::appDataDir()
 {
     const QString localAppData = qEnvironmentVariable("LOCALAPPDATA");
     if (!localAppData.isEmpty()) {
-        return QDir(localAppData).filePath(QStringLiteral("StreamViewer"));
+        return QDir(localAppData).filePath(QStringLiteral("StreamTile"));
     }
     return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
 }
@@ -192,7 +192,7 @@ QString Config::dvrRoot() const
     if (!configured.isEmpty()) {
         return QDir::cleanPath(configured);
     }
-    return QDir(QDir::tempPath()).filePath(QStringLiteral("StreamViewer/dvr"));
+    return QDir(QDir::tempPath()).filePath(QStringLiteral("StreamTile/dvr"));
 }
 
 QString Config::ytdlpPath() const

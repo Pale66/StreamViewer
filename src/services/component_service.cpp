@@ -331,7 +331,7 @@ struct ComponentService::Impl
 
         const QUrl url = metadataUrl(kind);
         QNetworkRequest request(url);
-        request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("StreamViewer/0.1"));
+        request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("StreamTile/0.1"));
         request.setRawHeader("Accept", "application/vnd.github+json, text/html;q=0.9, */*;q=0.1");
         request.setTransferTimeout(kMetadataTimeoutMs);
         request.setMaximumRedirectsAllowed(5);
@@ -443,7 +443,7 @@ struct ComponentService::Impl
         item.lastProgressEmitted = 0;
 
         QNetworkRequest request(item.release.downloadUrl);
-        request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("StreamViewer/0.1"));
+        request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("StreamTile/0.1"));
         request.setTransferTimeout(kDownloadTimeoutMs);
         request.setMaximumRedirectsAllowed(5);
         request.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);

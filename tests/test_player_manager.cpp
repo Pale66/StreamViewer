@@ -64,7 +64,7 @@ StreamInfo makeStream(qint64 ageSeconds = 0)
     recordingInput.url = QStringLiteral("https://cdn.example/media.ts");
     recordingInput.hasVideo = true;
     recordingInput.hasAudio = true;
-    recordingInput.httpHeaders.insert(QStringLiteral("User-Agent"), QStringLiteral("StreamViewer/1.0"));
+    recordingInput.httpHeaders.insert(QStringLiteral("User-Agent"), QStringLiteral("StreamTile/1.0"));
     stream.recordingInputs.append(recordingInput);
     return stream;
 }
@@ -740,7 +740,7 @@ void PlayerManagerTest::sweepsOnlyMarkedSessionDirectories()
     QVERIFY(QDir().mkpath(dvrRoot.filePath(QStringLiteral("unrelated"))));
 
     {
-        QFile marker(dvrRoot.filePath(QStringLiteral("session-99-1/.streamviewer-dvr")));
+        QFile marker(dvrRoot.filePath(QStringLiteral("session-99-1/.streamtile-dvr")));
         QVERIFY(marker.open(QIODevice::WriteOnly));
     }
     {
@@ -780,7 +780,7 @@ void PlayerManagerTest::bufferModeWaitsForFirstSegmentThenPlaysRecording()
     QCOMPARE(recState->startCount, 1);
     QCOMPARE(recState->inputs.size(), 1);
     QCOMPARE(recState->directory, QDir(config.dvrRoot()).filePath(QStringLiteral("session-1-1")));
-    QVERIFY(QFileInfo::exists(QDir(recState->directory).filePath(QStringLiteral(".streamviewer-dvr"))));
+    QVERIFY(QFileInfo::exists(QDir(recState->directory).filePath(QStringLiteral(".streamtile-dvr"))));
     QCOMPARE(backend->loadCount, 0);
     QCOMPARE(backend->loadRecordingCount, 0);
     QVERIFY(session->dvr.recording);

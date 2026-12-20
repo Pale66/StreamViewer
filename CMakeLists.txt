@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.27)
 
-project(StreamViewer VERSION 0.1.0 LANGUAGES C CXX)
+project(StreamTile VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -18,7 +18,7 @@ find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Widgets Network Sql Concurren
 
 qt_standard_project_setup()
 
-set(STREAMVIEWER_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src")
+set(STREAMTILE_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
 # ---------------------------------------------------------------------------
 # libmpv
@@ -49,51 +49,51 @@ endif()
 # ---------------------------------------------------------------------------
 # Target graph
 #
-#   streamviewer_core   core/, database/, platforms/, services/
+#   streamtile_core   core/, database/, platforms/, services/
 #                       Platform-agnostic logic. No Qt Widgets, no libmpv.
-#   streamviewer_mpv    players/mpv/
+#   streamtile_mpv    players/mpv/
 #                       The only place that includes mpv/client.h.
-#   streamviewer_ui     ui/
+#   streamtile_ui     ui/
 #                       Widgets, depends on the core and the mpv backend.
-#   StreamViewer        main.cpp and app/
+#   StreamTile        main.cpp and app/
 #
-# The unit tests link streamviewer_core only. Keeping libmpv out of that target
+# The unit tests link streamtile_core only. Keeping libmpv out of that target
 # is deliberate: the backend needs Vulkan and OpenGL at load time, which a
 # headless CI runner does not provide, and AGENTS.md asks for the real backend to
 # be exercised by integration runs rather than unit tests.
 # ---------------------------------------------------------------------------
-file(GLOB_RECURSE STREAMVIEWER_CORE_SOURCES CONFIGURE_DEPENDS
-    "${STREAMVIEWER_SRC_DIR}/core/*.cpp"
-    "${STREAMVIEWER_SRC_DIR}/database/*.cpp"
-    "${STREAMVIEWER_SRC_DIR}/platforms/*.cpp"
-    "${STREAMVIEWER_SRC_DIR}/services/*.cpp"
+file(GLOB_RECURSE STREAMTILE_CORE_SOURCES CONFIGURE_DEPENDS
+    "${STREAMTILE_SRC_DIR}/core/*.cpp"
+    "${STREAMTILE_SRC_DIR}/database/*.cpp"
+    "${STREAMTILE_SRC_DIR}/platforms/*.cpp"
+    "${STREAMTILE_SRC_DIR}/services/*.cpp"
 )
-file(GLOB_RECURSE STREAMVIEWER_CORE_HEADERS CONFIGURE_DEPENDS
-    "${STREAMVIEWER_SRC_DIR}/core/*.h"
-    "${STREAMVIEWER_SRC_DIR}/database/*.h"
-    "${STREAMVIEWER_SRC_DIR}/platforms/*.h"
-    "${STREAMVIEWER_SRC_DIR}/services/*.h"
+file(GLOB_RECURSE STREAMTILE_CORE_HEADERS CONFIGURE_DEPENDS
+    "${STREAMTILE_SRC_DIR}/core/*.h"
+    "${STREAMTILE_SRC_DIR}/database/*.h"
+    "${STREAMTILE_SRC_DIR}/platforms/*.h"
+    "${STREAMTILE_SRC_DIR}/services/*.h"
 )
 # Configuration and logging are plain app-level services without UI dependencies.
 # They belong to the core so the tests can cover them.
-set(STREAMVIEWER_SUPPORT_SOURCES
-    "${STREAMVIEWER_SRC_DIR}/app/build_info.cpp"
-    "${STREAMVIEWER_SRC_DIR}/app/config.cpp"
-    "${STREAMVIEWER_SRC_DIR}/app/log_reader.cpp"
-    "${STREAMVIEWER_SRC_DIR}/app/logging.cpp"
+set(STREAMTILE_SUPPORT_SOURCES
+    "${STREAMTILE_SRC_DIR}/app/build_info.cpp"
+    "${STREAMTILE_SRC_DIR}/app/config.cpp"
+    "${STREAMTILE_SRC_DIR}/app/log_reader.cpp"
+    "${STREAMTILE_SRC_DIR}/app/logging.cpp"
 )
-set(STREAMVIEWER_SUPPORT_HEADERS
-    "${STREAMVIEWER_SRC_DIR}/app/build_info.h"
-    "${STREAMVIEWER_SRC_DIR}/app/config.h"
-    "${STREAMVIEWER_SRC_DIR}/app/log_reader.h"
-    "${STREAMVIEWER_SRC_DIR}/app/logging.h"
+set(STREAMTILE_SUPPORT_HEADERS
+    "${STREAMTILE_SRC_DIR}/app/build_info.h"
+    "${STREAMTILE_SRC_DIR}/app/config.h"
+    "${STREAMTILE_SRC_DIR}/app/log_reader.h"
+    "${STREAMTILE_SRC_DIR}/app/logging.h"
 )
-file(GLOB_RECURSE STREAMVIEWER_MPV_SOURCES CONFIGURE_DEPENDS "${STREAMVIEWER_SRC_DIR}/players/mpv/*.cpp")
-file(GLOB_RECURSE STREAMVIEWER_MPV_HEADERS CONFIGURE_DEPENDS "${STREAMVIEWER_SRC_DIR}/players/mpv/*.h")
-file(GLOB_RECURSE STREAMVIEWER_WEBVIEW_SOURCES CONFIGURE_DEPENDS "${STREAMVIEWER_SRC_DIR}/webview/*.cpp")
-file(GLOB_RECURSE STREAMVIEWER_WEBVIEW_HEADERS CONFIGURE_DEPENDS "${STREAMVIEWER_SRC_DIR}/webview/*.h")
-file(GLOB_RECURSE STREAMVIEWER_UI_SOURCES CONFIGURE_DEPENDS "${STREAMVIEWER_SRC_DIR}/ui/*.cpp")
-file(GLOB_RECURSE STREAMVIEWER_UI_HEADERS CONFIGURE_DEPENDS "${STREAMVIEWER_SRC_DIR}/ui/*.h")
+file(GLOB_RECURSE STREAMTILE_MPV_SOURCES CONFIGURE_DEPENDS "${STREAMTILE_SRC_DIR}/players/mpv/*.cpp")
+file(GLOB_RECURSE STREAMTILE_MPV_HEADERS CONFIGURE_DEPENDS "${STREAMTILE_SRC_DIR}/players/mpv/*.h")
+file(GLOB_RECURSE STREAMTILE_WEBVIEW_SOURCES CONFIGURE_DEPENDS "${STREAMTILE_SRC_DIR}/webview/*.cpp")
+file(GLOB_RECURSE STREAMTILE_WEBVIEW_HEADERS CONFIGURE_DEPENDS "${STREAMTILE_SRC_DIR}/webview/*.h")
+file(GLOB_RECURSE STREAMTILE_UI_SOURCES CONFIGURE_DEPENDS "${STREAMTILE_SRC_DIR}/ui/*.cpp")
+file(GLOB_RECURSE STREAMTILE_UI_HEADERS CONFIGURE_DEPENDS "${STREAMTILE_SRC_DIR}/ui/*.h")
 
 # ---------------------------------------------------------------------------
 # Build metadata
@@ -103,12 +103,12 @@ file(GLOB_RECURSE STREAMVIEWER_UI_HEADERS CONFIGURE_DEPENDS "${STREAMVIEWER_SRC_
 # so the timestamp reflects the build rather than the last configure run, and the
 # script only rewrites the file when its content changes.
 # ---------------------------------------------------------------------------
-set(STREAMVIEWER_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
-set(STREAMVIEWER_BUILD_INFO_HEADER "${STREAMVIEWER_GENERATED_DIR}/build_info_generated.h")
+set(STREAMTILE_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+set(STREAMTILE_BUILD_INFO_HEADER "${STREAMTILE_GENERATED_DIR}/build_info_generated.h")
 
-add_custom_target(streamviewer_build_info
+add_custom_target(streamtile_build_info
     COMMAND ${CMAKE_COMMAND}
-        "-DOUTPUT_FILE=${STREAMVIEWER_BUILD_INFO_HEADER}"
+        "-DOUTPUT_FILE=${STREAMTILE_BUILD_INFO_HEADER}"
         "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/GenerateBuildInfo.cmake"
     COMMENT "Generating build information"
@@ -118,64 +118,64 @@ add_custom_target(streamviewer_build_info
 # ---------------------------------------------------------------------------
 # Core library, shared by the application and the tests
 # ---------------------------------------------------------------------------
-qt_add_library(streamviewer_core STATIC
-    ${STREAMVIEWER_CORE_SOURCES}
-    ${STREAMVIEWER_CORE_HEADERS}
-    ${STREAMVIEWER_SUPPORT_SOURCES}
-    ${STREAMVIEWER_SUPPORT_HEADERS}
+qt_add_library(streamtile_core STATIC
+    ${STREAMTILE_CORE_SOURCES}
+    ${STREAMTILE_CORE_HEADERS}
+    ${STREAMTILE_SUPPORT_SOURCES}
+    ${STREAMTILE_SUPPORT_HEADERS}
     "${SQLITE_DIR}/sqlite3.c"
 )
 
-add_dependencies(streamviewer_core streamviewer_build_info)
+add_dependencies(streamtile_core streamtile_build_info)
 
 if(MSVC)
     set_source_files_properties("${SQLITE_DIR}/sqlite3.c" PROPERTIES COMPILE_OPTIONS "/W0")
 endif()
 
-target_include_directories(streamviewer_core
-    PUBLIC "${STREAMVIEWER_SRC_DIR}"
-    PRIVATE "${SQLITE_DIR}" "${STREAMVIEWER_GENERATED_DIR}"
+target_include_directories(streamtile_core
+    PUBLIC "${STREAMTILE_SRC_DIR}"
+    PRIVATE "${SQLITE_DIR}" "${STREAMTILE_GENERATED_DIR}"
 )
 
-target_compile_definitions(streamviewer_core
+target_compile_definitions(streamtile_core
     PUBLIC QT_NO_CAST_FROM_ASCII
     PRIVATE SQLITE_THREADSAFE=1 SQLITE_OMIT_LOAD_EXTENSION
 )
 
-target_link_libraries(streamviewer_core
+target_link_libraries(streamtile_core
     PUBLIC Qt6::Core Qt6::Gui Qt6::Network Qt6::Sql Qt6::Concurrent
 )
 
 # ---------------------------------------------------------------------------
 # Playback backend
 # ---------------------------------------------------------------------------
-qt_add_library(streamviewer_mpv STATIC
-    ${STREAMVIEWER_MPV_SOURCES}
-    ${STREAMVIEWER_MPV_HEADERS}
+qt_add_library(streamtile_mpv STATIC
+    ${STREAMTILE_MPV_SOURCES}
+    ${STREAMTILE_MPV_HEADERS}
 )
 
 # The public headers include <mpv/client.h>, so consumers need the include path.
-target_include_directories(streamviewer_mpv PUBLIC "${MPV_INCLUDE_DIR}")
+target_include_directories(streamtile_mpv PUBLIC "${MPV_INCLUDE_DIR}")
 
-target_link_libraries(streamviewer_mpv
-    PUBLIC streamviewer_core Qt6::Widgets Qt6::OpenGLWidgets
+target_link_libraries(streamtile_mpv
+    PUBLIC streamtile_core Qt6::Widgets Qt6::OpenGLWidgets
     PRIVATE "${MPV_LIBRARY}"
 )
 
 # ---------------------------------------------------------------------------
 # WebView2 host (chat tiles only; the runtime is installed on demand)
 # ---------------------------------------------------------------------------
-qt_add_library(streamviewer_webview STATIC
-    ${STREAMVIEWER_WEBVIEW_SOURCES}
-    ${STREAMVIEWER_WEBVIEW_HEADERS}
+qt_add_library(streamtile_webview STATIC
+    ${STREAMTILE_WEBVIEW_SOURCES}
+    ${STREAMTILE_WEBVIEW_HEADERS}
 )
 
-target_include_directories(streamviewer_webview
-    PUBLIC "${STREAMVIEWER_SRC_DIR}"
+target_include_directories(streamtile_webview
+    PUBLIC "${STREAMTILE_SRC_DIR}"
     PRIVATE "${WEBVIEW2_SDK_DIR}/build/native/include"
 )
 
-target_link_libraries(streamviewer_webview
+target_link_libraries(streamtile_webview
     PUBLIC Qt6::Widgets Qt6::Gui Qt6::Core
     PRIVATE "${WEBVIEW2_SDK_DIR}/build/native/x64/WebView2Loader.dll.lib" ole32
 )
@@ -183,43 +183,43 @@ target_link_libraries(streamviewer_webview
 # ---------------------------------------------------------------------------
 # User interface
 # ---------------------------------------------------------------------------
-qt_add_library(streamviewer_ui STATIC
-    ${STREAMVIEWER_UI_SOURCES}
-    ${STREAMVIEWER_UI_HEADERS}
+qt_add_library(streamtile_ui STATIC
+    ${STREAMTILE_UI_SOURCES}
+    ${STREAMTILE_UI_HEADERS}
 )
 
-target_link_libraries(streamviewer_ui
-    PUBLIC streamviewer_core streamviewer_mpv streamviewer_webview Qt6::Widgets Qt6::OpenGLWidgets
+target_link_libraries(streamtile_ui
+    PUBLIC streamtile_core streamtile_mpv streamtile_webview Qt6::Widgets Qt6::OpenGLWidgets
 )
 
 # ---------------------------------------------------------------------------
 # Application
 # ---------------------------------------------------------------------------
-qt_add_executable(StreamViewer WIN32
+qt_add_executable(StreamTile WIN32
     src/main.cpp
-    "${STREAMVIEWER_SRC_DIR}/app/application.cpp"
-    "${STREAMVIEWER_SRC_DIR}/app/application.h"
-    resources/StreamViewer.rc
+    "${STREAMTILE_SRC_DIR}/app/application.cpp"
+    "${STREAMTILE_SRC_DIR}/app/application.h"
+    resources/StreamTile.rc
     resources/resources.qrc
 )
-target_link_libraries(StreamViewer PRIVATE streamviewer_ui)
+target_link_libraries(StreamTile PRIVATE streamtile_ui)
 
 # Keep the runtime DLLs next to the build output so the development build is
 # runnable. yt-dlp, FFmpeg and the WebView2 runtime are installed on demand
 # into the application directory's Third party folder.
-add_custom_command(TARGET StreamViewer POST_BUILD
+add_custom_command(TARGET StreamTile POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${MPV_ROOT}/libmpv-2.dll" "$<TARGET_FILE_DIR:StreamViewer>"
+        "${MPV_ROOT}/libmpv-2.dll" "$<TARGET_FILE_DIR:StreamTile>"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${WEBVIEW2_SDK_DIR}/build/native/x64/WebView2Loader.dll" "$<TARGET_FILE_DIR:StreamViewer>"
+        "${WEBVIEW2_SDK_DIR}/build/native/x64/WebView2Loader.dll" "$<TARGET_FILE_DIR:StreamTile>"
     VERBATIM
 )
 
 # ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------
-option(STREAMVIEWER_BUILD_TESTS "Build the Qt Test targets" ON)
-if(STREAMVIEWER_BUILD_TESTS)
+option(STREAMTILE_BUILD_TESTS "Build the Qt Test targets" ON)
+if(STREAMTILE_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
 endif()
