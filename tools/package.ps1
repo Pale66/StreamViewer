@@ -5,8 +5,10 @@
 
 .DESCRIPTION
     Copies the executable, deploys Qt with windeployqt (including the compiler
-    runtime DLLs), and bundles the pinned yt-dlp, ffmpeg and libmpv binaries.
-    The result must run on a clean Windows machine with nothing installed.
+    runtime DLLs), and bundles libmpv and WebView2Loader.dll. yt-dlp, FFmpeg and
+    the optional WebView2 runtime are installed on demand by the application and
+    are not part of the package. The result must run on a clean Windows machine
+    with nothing installed.
 
 .PARAMETER Configuration
     Debug or Release. Debug packages are useful for local testing only.
@@ -67,18 +69,6 @@ if (-not (Test-Path $webpPlugin)) {
     throw 'qwebp.dll is missing from the package. Re-run tools/fetch-deps.ps1 so the Qt imageformats addon is installed.'
 }
 
-$binaries = @(
-    @{ Name = 'yt-dlp.exe'; Path = Join-Path $ThirdParty 'bin\yt-dlp.exe' },
-    @{ Name = 'ffmpeg.exe'; Path = Join-Path $ThirdParty 'ffmpeg\bin\ffmpeg.exe' }
-)
-foreach ($binary in $binaries) {
-    if (-not (Test-Path $binary.Path)) {
-        throw "Missing $($binary.Name): $($binary.Path). Run tools/fetch-deps.ps1 first."
-    }
-    Write-Step "bundling $($binary.Name)"
-    Copy-Item $binary.Path $dist
-}
-
 $libmpv = Get-ChildItem (Join-Path $ThirdParty 'libmpv') -Filter 'libmpv*.dll' -Recurse -ErrorAction SilentlyContinue |
     Select-Object -First 1
 if (-not $libmpv) {
@@ -93,13 +83,6 @@ if (-not (Test-Path $webViewLoader)) {
 }
 Write-Step 'bundling WebView2Loader.dll'
 Copy-Item $webViewLoader $dist
-
-$webViewRuntime = Join-Path $ThirdParty 'webview2\runtime'
-if (-not (Test-Path (Join-Path $webViewRuntime 'msedgewebview2.exe'))) {
-    throw 'WebView2 Fixed Version runtime not found in third_party/webview2/runtime. Run tools/fetch-deps.ps1 first.'
-}
-Write-Step 'bundling WebView2 Fixed Version runtime'
-Copy-Item $webViewRuntime (Join-Path $dist 'WebView2Runtime') -Recurse
 
 $runtimeDlls = @('msvcp140.dll', 'msvcp140_1.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')
 $missingRuntime = @($runtimeDlls | Where-Object { -not (Test-Path (Join-Path $dist $_)) })

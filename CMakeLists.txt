@@ -28,16 +28,14 @@ find_path(MPV_INCLUDE_DIR NAMES mpv/client.h HINTS "${MPV_ROOT}/include" REQUIRE
 find_library(MPV_LIBRARY NAMES libmpv mpv HINTS "${MPV_ROOT}" REQUIRED)
 
 # ---------------------------------------------------------------------------
-# WebView2 (bundled Fixed Version runtime, used only by chat tiles)
+# WebView2 SDK (headers and loader; the runtime is installed on demand)
 # ---------------------------------------------------------------------------
 set(WEBVIEW2_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/webview2" CACHE PATH "WebView2 package root")
 set(WEBVIEW2_SDK_DIR "${WEBVIEW2_ROOT}/sdk")
-set(WEBVIEW2_RUNTIME_DIR "${WEBVIEW2_ROOT}/runtime")
 if(NOT EXISTS "${WEBVIEW2_SDK_DIR}/build/native/include/WebView2.h"
    OR NOT EXISTS "${WEBVIEW2_SDK_DIR}/build/native/x64/WebView2Loader.dll.lib"
-   OR NOT EXISTS "${WEBVIEW2_SDK_DIR}/build/native/x64/WebView2Loader.dll"
-   OR NOT EXISTS "${WEBVIEW2_RUNTIME_DIR}/msedgewebview2.exe")
-    message(FATAL_ERROR "Missing pinned WebView2 SDK or Fixed Version runtime in ${WEBVIEW2_ROOT}. Run tools/fetch-deps.ps1 first.")
+   OR NOT EXISTS "${WEBVIEW2_SDK_DIR}/build/native/x64/WebView2Loader.dll")
+    message(FATAL_ERROR "Missing pinned WebView2 SDK in ${WEBVIEW2_ROOT}. Run tools/fetch-deps.ps1 first.")
 endif()
 
 # ---------------------------------------------------------------------------
@@ -165,7 +163,7 @@ target_link_libraries(streamviewer_mpv
 )
 
 # ---------------------------------------------------------------------------
-# Bundled WebView2 host (Twitch chat tiles only)
+# WebView2 host (chat tiles only; the runtime is installed on demand)
 # ---------------------------------------------------------------------------
 qt_add_library(streamviewer_webview STATIC
     ${STREAMVIEWER_WEBVIEW_SOURCES}
@@ -175,10 +173,6 @@ qt_add_library(streamviewer_webview STATIC
 target_include_directories(streamviewer_webview
     PUBLIC "${STREAMVIEWER_SRC_DIR}"
     PRIVATE "${WEBVIEW2_SDK_DIR}/build/native/include"
-)
-
-target_compile_definitions(streamviewer_webview PRIVATE
-    "STREAMVIEWER_WEBVIEW2_DEV_RUNTIME_DIR=\"${WEBVIEW2_RUNTIME_DIR}\""
 )
 
 target_link_libraries(streamviewer_webview
@@ -210,18 +204,14 @@ qt_add_executable(StreamViewer WIN32
 )
 target_link_libraries(StreamViewer PRIVATE streamviewer_ui)
 
-# Keep the runtime assets next to the build output so the development build is runnable.
+# Keep the runtime DLLs next to the build output so the development build is
+# runnable. yt-dlp, FFmpeg and the WebView2 runtime are installed on demand
+# into %LOCALAPPDATA%\StreamViewer\components by the application itself.
 add_custom_command(TARGET StreamViewer POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${MPV_ROOT}/libmpv-2.dll" "$<TARGET_FILE_DIR:StreamViewer>"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/bin/yt-dlp.exe" "$<TARGET_FILE_DIR:StreamViewer>"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/ffmpeg/bin/ffmpeg.exe" "$<TARGET_FILE_DIR:StreamViewer>"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${WEBVIEW2_SDK_DIR}/build/native/x64/WebView2Loader.dll" "$<TARGET_FILE_DIR:StreamViewer>"
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${WEBVIEW2_RUNTIME_DIR}" "$<TARGET_FILE_DIR:StreamViewer>/WebView2Runtime"
     VERBATIM
 )
 

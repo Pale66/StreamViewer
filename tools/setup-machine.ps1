@@ -5,8 +5,10 @@
 
 .DESCRIPTION
     The only system-wide dependency of this project is the MSVC v143 toolchain.
-    Everything else (Qt, libmpv, ffmpeg, yt-dlp) is downloaded into the
-    repository-local third_party/ folder by tools/fetch-deps.ps1.
+    Build dependencies (Qt, libmpv, SQLite, WebView2 SDK) are downloaded into
+    the repository-local third_party/ folder by tools/fetch-deps.ps1. Runtime
+    tools (yt-dlp, FFmpeg, WebView2 runtime) are installed on demand by the
+    application itself.
 
     Run this script once per machine, elevated, then run tools/fetch-deps.ps1.
 

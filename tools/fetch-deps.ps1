@@ -10,12 +10,13 @@
     Produces:
       third_party/qt/current                 junction to the pinned Qt kit
       third_party/libmpv                     headers, libmpv-2.dll, libmpv.lib
-      third_party/ffmpeg/bin/ffmpeg.exe      preview frame capture
       third_party/sqlite                     SQLite amalgamation
-      third_party/bin/yt-dlp.exe             stream extraction
       third_party/webview2/sdk               WebView2 SDK headers and loader
-      third_party/webview2/runtime           fixed-version WebView2 runtime
       third_party/.stamp                     record of what was installed
+
+    yt-dlp, FFmpeg and the WebView2 Fixed Version runtime are installed by the
+    application on demand under %LOCALAPPDATA%\StreamViewer\components and are
+    not fetched for the build.
 
     Re-running is cheap: cached archives and installed folders are reused.
 
@@ -26,7 +27,7 @@
     Skip the Qt download (useful when only the small binaries are needed).
 
 .PARAMETER SkipBinaries
-    Skip libmpv, ffmpeg, yt-dlp, SQLite and WebView2.
+    Skip libmpv, SQLite and the WebView2 SDK.
 
 .EXAMPLE
     pwsh -File tools/fetch-deps.ps1
@@ -49,10 +50,8 @@ $StampPath = Join-Path $ThirdParty '.stamp'
 $CacheDir = Join-Path $ThirdParty 'cache'
 $QtRoot = Join-Path $ThirdParty 'qt'
 $LibmpvDir = Join-Path $ThirdParty 'libmpv'
-$FfmpegDir = Join-Path $ThirdParty 'ffmpeg'
 $SqliteDir = Join-Path $ThirdParty 'sqlite'
 $WebView2Dir = Join-Path $ThirdParty 'webview2'
-$BinDir = Join-Path $ThirdParty 'bin'
 
 function Write-Step([string]$Message) {
     Write-Host "==> $Message" -ForegroundColor Cyan
@@ -282,11 +281,11 @@ if (-not (Test-Path $VersionsPath)) {
 }
 
 $script:Versions = Get-Content $VersionsPath -Raw | ConvertFrom-Json
-New-Item -ItemType Directory -Force -Path $ThirdParty, $CacheDir, $BinDir | Out-Null
+New-Item -ItemType Directory -Force -Path $ThirdParty, $CacheDir | Out-Null
 
-# 7-Zip extraction. The published Qt, mpv and ffmpeg archives use compression
-# filters that Expand-Archive cannot read, so everything goes through the
-# pinned standalone 7zr.exe.
+# 7-Zip extraction. The published Qt and mpv archives use compression filters
+# that Expand-Archive cannot read, so everything goes through the pinned
+# standalone 7zr.exe.
 if (-not $SkipQt -or -not $SkipBinaries) {
     $sevenZip = $script:Versions.sevenzip
     $script:SevenZipExe = Join-Path $CacheDir $sevenZip.archive
@@ -303,7 +302,7 @@ if ($SkipQt) {
 
 # ---------------------------------------------------------------- binaries
 if ($SkipBinaries) {
-    Write-Step 'libmpv, ffmpeg, yt-dlp, sqlite: skipped'
+    Write-Step 'libmpv, sqlite, WebView2 SDK: skipped'
 } else {
     # libmpv
     $mpv = $script:Versions.libmpv
@@ -334,31 +333,6 @@ if ($SkipBinaries) {
             Write-Warn 'MSVC tools (dumpbin.exe, lib.exe) not found: run tools/setup-machine.ps1, then re-run this script to generate libmpv.lib'
         }
     }
-
-    # ffmpeg
-    $ff = $script:Versions.ffmpeg
-    $ffArchive = Join-Path $CacheDir $ff.archive
-    Get-PinnedDownload $ff.url $ffArchive $ff.sha256
-
-    $ffExe = Join-Path $FfmpegDir 'bin\ffmpeg.exe'
-    if ($Force -or -not (Test-Path $ffExe)) {
-        Write-Step "extracting $($ff.archive)"
-        Expand-SevenZip $ffArchive $FfmpegDir
-        Flatten-SingleSubdirectory $FfmpegDir
-        $found = Get-ChildItem $FfmpegDir -Filter 'ffmpeg.exe' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-        if (-not $found) { throw "ffmpeg.exe was not found after extracting $($ff.archive)." }
-        if ($found.DirectoryName -ne (Join-Path $FfmpegDir 'bin')) {
-            New-Item -ItemType Directory -Force -Path (Join-Path $FfmpegDir 'bin') | Out-Null
-            Get-ChildItem $found.DirectoryName -Filter 'ff*.exe' | Move-Item -Destination (Join-Path $FfmpegDir 'bin') -Force
-        }
-    } else {
-        Write-Step "ffmpeg $($ff.version): already extracted"
-    }
-
-    # yt-dlp
-    $ytdlp = $script:Versions.ytdlp
-    $ytdlpExe = Join-Path $BinDir 'yt-dlp.exe'
-    Get-PinnedDownload $ytdlp.url $ytdlpExe $ytdlp.sha256
 
     # SQLite amalgamation
     $sqlite = $script:Versions.sqlite
@@ -395,25 +369,6 @@ if ($SkipBinaries) {
     if (-not (Test-Path $webviewSdkHeader) -or -not (Test-Path $webviewSdkLoader) -or -not (Test-Path $webviewSdkImport)) {
         throw 'WebView2 SDK is incomplete after extraction. Expected build\native\include\WebView2.h, x64\WebView2Loader.dll and x64\WebView2Loader.dll.lib.'
     }
-
-    # WebView2 fixed-version runtime (x64), extracted directly inside runtime/.
-    $webviewRuntimeArchive = Join-Path $CacheDir $webview.runtimeArchive
-    Get-PinnedDownload $webview.runtimeUrl $webviewRuntimeArchive $webview.runtimeSha256
-    $webviewRuntimeDir = Join-Path $WebView2Dir 'runtime'
-    $webviewRuntimeExe = Join-Path $webviewRuntimeDir 'msedgewebview2.exe'
-    if ($Force -or -not (Test-Path $webviewRuntimeExe)) {
-        Write-Step "extracting $($webview.runtimeArchive)"
-        if (Test-Path $webviewRuntimeDir) { Remove-Item $webviewRuntimeDir -Recurse -Force }
-        New-Item -ItemType Directory -Force -Path $webviewRuntimeDir | Out-Null
-        & "$env:SystemRoot\System32\expand.exe" -F:* $webviewRuntimeArchive $webviewRuntimeDir | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw "Failed to extract $($webview.runtimeArchive)." }
-        Flatten-SingleSubdirectory $webviewRuntimeDir
-    } else {
-        Write-Step "WebView2 runtime $($webview.runtimeVersion): already extracted"
-    }
-    if (-not (Test-Path $webviewRuntimeExe)) {
-        throw "msedgewebview2.exe was not found after extracting $($webview.runtimeArchive)."
-    }
 }
 
 # ---------------------------------------------------------------- stamp
@@ -421,10 +376,8 @@ $stamp = [ordered]@{
     generated = (Get-Date).ToUniversalTime().ToString('o')
     qt        = "$($script:Versions.qt.version) $($script:Versions.qt.arch)"
     libmpv    = $script:Versions.libmpv.version
-    ffmpeg    = $script:Versions.ffmpeg.version
-    ytdlp     = $script:Versions.ytdlp.version
     sqlite    = $script:Versions.sqlite.version
-    webview2  = "$($script:Versions.webview2.sdkVersion) / $($script:Versions.webview2.runtimeVersion)"
+    webview2  = "$($script:Versions.webview2.sdkVersion) SDK"
 }
 $stamp | ConvertTo-Json | Set-Content -Path $StampPath -Encoding utf8
 

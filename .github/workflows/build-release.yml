@@ -90,7 +90,9 @@ jobs:
           - Workflow run: $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID
 
           The asset is the portable folder: extract it and run ``StreamViewer.exe``.
-          Nothing has to be installed on the target machine.
+          Nothing else has to be installed on the target machine. On first launch
+          Stream Viewer downloads yt-dlp and FFmpeg into its local application data
+          folder; the optional WebView2 runtime is installed from Settings > Components.
           "@
 
           gh release view $tag --json tagName 2>$null | Out-Null
