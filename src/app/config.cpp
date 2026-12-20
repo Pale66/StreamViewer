@@ -1,5 +1,7 @@
 #include "app/config.h"
 
+#include "services/components.h"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
@@ -69,6 +71,11 @@ QString Config::databasePath()
     return QDir(appDataDir()).filePath(QStringLiteral("channels.db"));
 }
 
+QString Config::componentsRoot()
+{
+    return managedComponentsRoot(appDataDir());
+}
+
 QString Config::legacyPath()
 {
     const QString besideExe = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("config.ini"));
@@ -114,6 +121,7 @@ Config Config::fromValues(const QHash<QString, QString>& values)
     config.status.intervalSeconds = clampedInt(values, QStringLiteral("status/interval_seconds"), 60, 5, 3600);
     config.media.ytdlpPath = normalizedString(values, QStringLiteral("media/ytdlp_path"));
     config.media.ffmpegPath = normalizedString(values, QStringLiteral("media/ffmpeg_path"));
+    config.webview.runtimePath = normalizedString(values, QStringLiteral("webview/runtime_path"));
     config.playback.defaultQuality = values.value(QStringLiteral("playback/default_quality")).trimmed();
     if (config.playback.defaultQuality.isEmpty()) {
         config.playback.defaultQuality = QStringLiteral("best");
@@ -151,6 +159,7 @@ QHash<QString, QString> Config::toValues(const Config& config)
                   QString::number(qBound(5, config.status.intervalSeconds, 3600)));
     values.insert(QStringLiteral("media/ytdlp_path"), config.media.ytdlpPath.trimmed());
     values.insert(QStringLiteral("media/ffmpeg_path"), config.media.ffmpegPath.trimmed());
+    values.insert(QStringLiteral("webview/runtime_path"), config.webview.runtimePath.trimmed());
 
     QString defaultQuality = config.playback.defaultQuality.trimmed();
     if (defaultQuality.isEmpty()) {
@@ -188,16 +197,42 @@ QString Config::dvrRoot() const
 
 QString Config::ytdlpPath() const
 {
-    if (!media.ytdlpPath.isEmpty()) {
-        return media.ytdlpPath;
+    const QString overridePath = media.ytdlpPath.trimmed();
+    if (!overridePath.isEmpty()) {
+        return overridePath;
     }
-    return QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("yt-dlp.exe"));
+    return installedComponentExecutable(componentsRoot(), ComponentKind::YtDlp);
 }
 
 QString Config::ffmpegPath() const
 {
-    if (!media.ffmpegPath.isEmpty()) {
-        return media.ffmpegPath;
+    const QString overridePath = media.ffmpegPath.trimmed();
+    if (!overridePath.isEmpty()) {
+        return overridePath;
     }
-    return QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("ffmpeg.exe"));
+    return installedComponentExecutable(componentsRoot(), ComponentKind::Ffmpeg);
+}
+
+QString Config::webviewRuntimePath() const
+{
+    const QString overridePath = webview.runtimePath.trimmed();
+    if (!overridePath.isEmpty()) {
+        return overridePath;
+    }
+    return installedRuntimeFolder(componentsRoot());
+}
+
+bool Config::hasYtdlpOverride() const
+{
+    return !media.ytdlpPath.trimmed().isEmpty();
+}
+
+bool Config::hasFfmpegOverride() const
+{
+    return !media.ffmpegPath.trimmed().isEmpty();
+}
+
+bool Config::hasWebViewRuntimeOverride() const
+{
+    return !webview.runtimePath.trimmed().isEmpty();
 }

@@ -33,6 +33,9 @@ public:
         QString ytdlpPath;
         QString ffmpegPath;
     };
+    struct WebView {
+        QString runtimePath;
+    };
     struct Playback {
         QString defaultQuality = QStringLiteral("best");
         int staleUrlMinutes = 10;
@@ -57,6 +60,7 @@ public:
     Preview preview;
     Status status;
     Media media;
+    WebView webview;
     Playback playback;
     Dvr dvr;
     Network network;
@@ -78,13 +82,22 @@ public:
     static QString appDataDir();
     static QString logsDir();
     static QString databasePath();
+    static QString componentsRoot();
 
     // Root for session DVR folders: the configured directory, or a dedicated
     // folder under the system temporary directory when the setting is empty.
     QString dvrRoot() const;
 
-    // Resolved executable paths: explicit override, otherwise next to the
-    // application executable.
+    // Resolved tool paths: explicit settings override first, then the
+    // application-managed component under %LOCALAPPDATA%\StreamViewer\components,
+    // otherwise an empty string when the component is missing.
     QString ytdlpPath() const;
     QString ffmpegPath() const;
+    // Folder containing msedgewebview2.exe, or empty when neither an override
+    // nor an installed managed runtime exists.
+    QString webviewRuntimePath() const;
+    // True when Settings holds a nonempty override for the component.
+    bool hasYtdlpOverride() const;
+    bool hasFfmpegOverride() const;
+    bool hasWebViewRuntimeOverride() const;
 };

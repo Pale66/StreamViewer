@@ -1,9 +1,11 @@
 #include "app/config.h"
 #include "database/database.h"
 #include "database/settings_store.h"
+#include "services/components.h"
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QSettings>
 #include <QSqlDatabase>
@@ -127,6 +129,7 @@ void ConfigTest::seedsDefaultsInEmptyDatabase()
     QCOMPARE(config.logging.level, QStringLiteral("info"));
     QVERIFY(config.media.ytdlpPath.isEmpty());
     QVERIFY(config.media.ffmpegPath.isEmpty());
+    QVERIFY(config.webview.runtimePath.isEmpty());
     QVERIFY(config.network.cookiesFile.isEmpty());
     QVERIFY(!QFileInfo::exists(legacyPath));
 
@@ -162,6 +165,7 @@ void ConfigTest::readsAndWritesStoredValues()
     expected.status.intervalSeconds = 90;
     expected.media.ytdlpPath = QStringLiteral("C:/tools/yt-dlp.exe");
     expected.media.ffmpegPath = QStringLiteral("C:/tools/ffmpeg.exe");
+    expected.webview.runtimePath = QStringLiteral("C:/WebView2/Runtime");
     expected.playback.defaultQuality = QStringLiteral("1080p60");
     expected.playback.staleUrlMinutes = 20;
     expected.dvr.mode = DvrMode::Separate;
@@ -186,6 +190,7 @@ void ConfigTest::readsAndWritesStoredValues()
     QCOMPARE(loaded.status.intervalSeconds, 90);
     QCOMPARE(loaded.media.ytdlpPath, QStringLiteral("C:/tools/yt-dlp.exe"));
     QCOMPARE(loaded.media.ffmpegPath, QStringLiteral("C:/tools/ffmpeg.exe"));
+    QCOMPARE(loaded.webview.runtimePath, QStringLiteral("C:/WebView2/Runtime"));
     QCOMPARE(loaded.playback.defaultQuality, QStringLiteral("1080p60"));
     QCOMPARE(loaded.playback.staleUrlMinutes, 20);
     QVERIFY(loaded.dvr.mode == DvrMode::Separate);
@@ -210,6 +215,7 @@ void ConfigTest::clampsAndNormalizesValues()
     values.insert(QStringLiteral("preview/youtube_enabled"), QStringLiteral(" OFF "));
     values.insert(QStringLiteral("status/interval_seconds"), QStringLiteral("1"));
     values.insert(QStringLiteral("media/ytdlp_path"), QStringLiteral("  C:/tools/yt-dlp.exe  "));
+    values.insert(QStringLiteral("webview/runtime_path"), QStringLiteral("  C:/WebView2/Runtime  "));
     values.insert(QStringLiteral("playback/default_quality"), QString());
     values.insert(QStringLiteral("playback/stale_url_minutes"), QStringLiteral("0"));
     values.insert(QStringLiteral("dvr/mode"), QStringLiteral("  BUFFER "));
@@ -230,6 +236,7 @@ void ConfigTest::clampsAndNormalizesValues()
     QVERIFY(!config.preview.youtubeEnabled);
     QCOMPARE(config.status.intervalSeconds, 5);
     QCOMPARE(config.media.ytdlpPath, QStringLiteral("C:/tools/yt-dlp.exe"));
+    QCOMPARE(config.webview.runtimePath, QStringLiteral("C:/WebView2/Runtime"));
     QCOMPARE(config.playback.defaultQuality, QStringLiteral("best"));
     QCOMPARE(config.playback.staleUrlMinutes, 1);
     QVERIFY(config.dvr.mode == DvrMode::Buffer);
@@ -279,6 +286,7 @@ void ConfigTest::migratesLegacyIniOnce()
         settings.setValue(QStringLiteral("ui/sidebar_width"), 420);
         settings.setValue(QStringLiteral("preview/every_n_status_checks"), 8);
         settings.setValue(QStringLiteral("media/ffmpeg_path"), QStringLiteral("C:/legacy/ffmpeg.exe"));
+        settings.setValue(QStringLiteral("webview/runtime_path"), QStringLiteral("C:/legacy/webview2"));
         settings.setValue(QStringLiteral("playback/default_quality"), QStringLiteral("720p"));
         settings.setValue(QStringLiteral("logging/level"), QStringLiteral("WARN"));
         settings.setValue(QStringLiteral("custom/keep_me"), QStringLiteral("yes"));
@@ -296,6 +304,7 @@ void ConfigTest::migratesLegacyIniOnce()
     QCOMPARE(migrated.ui.sidebarWidth, 420);
     QCOMPARE(migrated.preview.everyNStatusChecks, 8);
     QCOMPARE(migrated.media.ffmpegPath, QStringLiteral("C:/legacy/ffmpeg.exe"));
+    QCOMPARE(migrated.webview.runtimePath, QStringLiteral("C:/legacy/webview2"));
     QCOMPARE(migrated.playback.defaultQuality, QStringLiteral("720p"));
     QCOMPARE(migrated.logging.level, QStringLiteral("warn"));
 
@@ -388,14 +397,77 @@ void ConfigTest::rejectsClosedDatabase()
 
 void ConfigTest::resolvesExecutablePaths()
 {
-    Config config;
-    QCOMPARE(config.ytdlpPath(), QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("yt-dlp.exe")));
-    QCOMPARE(config.ffmpegPath(), QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("ffmpeg.exe")));
+    QTemporaryDir localAppData;
+    QVERIFY(localAppData.isValid());
+    const QByteArray previous = qgetenv("LOCALAPPDATA");
+    const bool hadPrevious = qEnvironmentVariableIsSet("LOCALAPPDATA");
+    qputenv("LOCALAPPDATA", localAppData.path().toUtf8());
+    struct RestoreEnvironment
+    {
+        QByteArray previous;
+        bool hadPrevious = false;
+        ~RestoreEnvironment()
+        {
+            if (hadPrevious) {
+                qputenv("LOCALAPPDATA", previous);
+            } else {
+                qunsetenv("LOCALAPPDATA");
+            }
+        }
+    } restore{previous, hadPrevious};
 
-    config.media.ytdlpPath = QStringLiteral("C:/tools/yt-dlp.exe");
+    const QString root = Config::componentsRoot();
+    QCOMPARE(root, managedComponentsRoot(QDir(localAppData.path()).filePath(QStringLiteral("StreamViewer"))));
+
+    Config config;
+    QVERIFY(config.ytdlpPath().isEmpty());
+    QVERIFY(config.ffmpegPath().isEmpty());
+    QVERIFY(config.webviewRuntimePath().isEmpty());
+    QVERIFY(!config.hasYtdlpOverride());
+    QVERIFY(!config.hasFfmpegOverride());
+    QVERIFY(!config.hasWebViewRuntimeOverride());
+
+    const auto installStub = [&](ComponentKind kind, const QString& version,
+                                 const QString& executable) {
+        const QString staging = QDir(root).filePath(QStringLiteral(".test-stage-%1").arg(version));
+        QDir(staging).removeRecursively();
+        QVERIFY(QDir().mkpath(staging));
+        QFile file(QDir(staging).filePath(executable));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QVERIFY(file.write("stub") > 0);
+        file.close();
+        QString error;
+        QVERIFY2(activateComponent(root, kind, version, staging, &error), qPrintable(error));
+    };
+    installStub(ComponentKind::YtDlp, QStringLiteral("2026.12.12"), QStringLiteral("yt-dlp.exe"));
+    installStub(ComponentKind::Ffmpeg, QStringLiteral("latest"), QStringLiteral("ffmpeg.exe"));
+    installStub(ComponentKind::WebView2, QStringLiteral("159.0.4402.72"),
+                QStringLiteral("msedgewebview2.exe"));
+
+    QCOMPARE(config.ytdlpPath(),
+             QDir(managedVersionDir(root, ComponentKind::YtDlp, QStringLiteral("2026.12.12")))
+                 .filePath(QStringLiteral("yt-dlp.exe")));
+    QCOMPARE(config.ffmpegPath(),
+             QDir(managedVersionDir(root, ComponentKind::Ffmpeg, QStringLiteral("latest")))
+                 .filePath(QStringLiteral("ffmpeg.exe")));
+    QCOMPARE(config.webviewRuntimePath(),
+             managedVersionDir(root, ComponentKind::WebView2, QStringLiteral("159.0.4402.72")));
+
+    config.media.ytdlpPath = QStringLiteral("  C:/tools/yt-dlp.exe  ");
     config.media.ffmpegPath = QStringLiteral("C:/tools/ffmpeg.exe");
+    config.webview.runtimePath = QStringLiteral("C:/WebView2/Runtime");
     QCOMPARE(config.ytdlpPath(), QStringLiteral("C:/tools/yt-dlp.exe"));
     QCOMPARE(config.ffmpegPath(), QStringLiteral("C:/tools/ffmpeg.exe"));
+    QCOMPARE(config.webviewRuntimePath(), QStringLiteral("C:/WebView2/Runtime"));
+    QVERIFY(config.hasYtdlpOverride());
+    QVERIFY(config.hasFfmpegOverride());
+    QVERIFY(config.hasWebViewRuntimeOverride());
+
+    config.media.ytdlpPath = QStringLiteral("   ");
+    QVERIFY(!config.hasYtdlpOverride());
+    QCOMPARE(config.ytdlpPath(),
+             QDir(managedVersionDir(root, ComponentKind::YtDlp, QStringLiteral("2026.12.12")))
+                 .filePath(QStringLiteral("yt-dlp.exe")));
 }
 
 void ConfigTest::resolvesDvrSettings()
@@ -419,6 +491,7 @@ void ConfigTest::pathsPointAtAppData()
     QVERIFY(!appData.isEmpty());
     QCOMPARE(Config::logsDir(), QDir(appData).filePath(QStringLiteral("logs")));
     QCOMPARE(Config::databasePath(), QDir(appData).filePath(QStringLiteral("channels.db")));
+    QCOMPARE(Config::componentsRoot(), managedComponentsRoot(appData));
     QVERIFY(Config::legacyPath().endsWith(QStringLiteral("config.ini")));
 }
 
