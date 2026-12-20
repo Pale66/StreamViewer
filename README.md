@@ -53,7 +53,7 @@ The application is implemented end to end and the unit tests pass locally. Remai
 - All chat tiles share one live WebView per open stream, including tabs that are not currently selected, so background chats keep receiving messages and switching tabs is immediate without reloading history. Only the selected tab of each tile is visible. If several tiles select the same chat at once, the extra tiles use temporary duplicate live WebViews until the conflict ends. If a stream resolves to a new live video, its chat views are replaced without disturbing other streams.
 - A chat tile's top bar holds its tabs and the maximize, full screen, and close controls; drag empty space in the bar to move or swap the tile through the normal pane-drag rules. Chat tiles participate in resizing, splitting, maximize, full screen, and focus modes like player panes. While a drop preview overlay is shown, native chat content is temporarily hidden and restored without navigating.
 - Browsing is anonymous and read-only. No login or chat posting is offered, top-level navigation is restricted to the provider's chat page, external links and new windows open in the system browser, browser permissions and downloads are denied, and temporary browser data uses an ephemeral profile that is removed when the application exits.
-- Chat tiles, selected tabs, chat history, and chat settings are not persisted; they start empty on every launch. When the bundled WebView2 runtime cannot start, the tile shows an error without disturbing other panes.
+- Chat tiles, selected tabs, chat history, and chat settings are not persisted; they start empty on every launch. Chat requires the optional app-managed WebView2 runtime, which is installed from **Settings > Components**; until it is available **New chat** is disabled. If the runtime cannot start, the tile shows an error without disturbing other panes.
 
 ### DVR
 
@@ -74,7 +74,7 @@ If recording fails before a buffer exists in `buffer` mode, the pane falls back 
 ### Previews and online status
 
 - Previews use a two-stage pipeline: resolve a preview source, then capture the image. Resolution uses the channel's status probe URL when it has one (for example a YouTube `/live` page) and otherwise its canonical URL.
-- The platform's public thumbnail URL is the primary source. When no thumbnail exists, a single frame is captured with the bundled `ffmpeg`.
+- The platform's public thumbnail URL is the primary source. When no thumbnail exists, a single frame is captured with the app-managed `ffmpeg` (installed on demand). If FFmpeg is missing, the thumbnail is still used when available and capture is skipped until FFmpeg is installed.
 - Previews are tied to online status checks rather than a preview timer. A channel with no preview requests one on its first successful online check; otherwise a preview is requested on every Nth successful online check, five by default. Offline status discards the old preview, and a failed preview attempt does not reset the check cadence; it is retried on the next successful online check. Failed refreshes keep the last good image, then fall back to a stable placeholder.
 - Preview fetching can be disabled per platform with `preview/twitch_enabled`, `preview/kick_enabled`, and `preview/youtube_enabled`. A disabled platform resolves and captures no previews; its online tiles keep the avatar or placeholder instead.
 - At most three capture jobs run at once by default, with at most one in flight per channel. Captures run only while the channel browser or sidebar is visible; a refresh that becomes due while hidden stays pending and starts when a view becomes visible. In-flight jobs are cancelled when both views are hidden, and work is discarded when a channel is removed or the application exits.
@@ -89,10 +89,11 @@ If recording fails before a buffer exists in `buffer` mode, the pane falls back 
 
 ### Settings
 
-- The **Settings** button in the top bar of the full-page channel browser opens a simple settings page with two tabs.
-- The **General** tab mirrors the settings sections and keys with UI controls grouped under `[ui]`, `[preview]`, `[status]`, `[media]`, `[playback]`, `[network]`, and `[avatars]`. Numeric fields show their accepted range next to the key and in the tooltip. The `[preview]` section also contains per-platform checkboxes to disable Twitch, Kick, or YouTube preview fetching independently. The **Refresh now** button under cached avatars re-fetches every saved channel's avatar immediately in the background, keeping the current images until the new ones arrive.
-- The **Logs** tab holds the `[logging] level` control and a read-only view of `streamviewer.log` plus the rotated `.1`–`.3` files. A file picker selects the log, **Follow** refreshes it about once per second while the tab is visible, **Refresh** reloads once, and **Open folder** shows the log directory. The viewer keeps the last 5000 lines and stays at the bottom only when it is already there, so scrolling back to read does not jump.
-- Saving writes the settings to the SQLite `settings` table. Changes take effect on the next launch.
+- The **Settings** button in the top bar of the full-page channel browser opens a simple settings page with three tabs: **General**, **Components**, and **Logs**.
+- The **General** tab mirrors the settings sections and keys with UI controls grouped under `[ui]`, `[preview]`, `[status]`, `[media]`, `[webview]`, `[playback]`, `[network]`, and `[avatars]`. Numeric fields show their accepted range next to the key and in the tooltip. The `[preview]` section also contains per-platform checkboxes to disable Twitch, Kick, or YouTube preview fetching independently. The **Refresh now** button under cached avatars re-fetches every saved channel's avatar immediately in the background, keeping the current images until the new ones arrive. `media/ytdlp_path`, `media/ffmpeg_path`, and `webview/runtime_path` are explicit custom path overrides; leaving them empty uses the app-managed component.
+- The **Components** tab manages the on-demand `yt-dlp`, FFmpeg, and optional WebView2 Fixed Version runtime downloads under `%LOCALAPPDATA%\StreamViewer\components\<component>\<version>` (resolved through a `current` marker). Each component shows its installed version or custom override path, current phase, download progress, and errors, with **Install**, **Check for updates**, **Cancel**, and **Remove** actions. Install actions are disabled while a custom override is configured. Missing `yt-dlp` and FFmpeg are installed automatically in the background at startup unless overridden; updates and the WebView2 runtime are only installed when requested. Downloads come directly over HTTPS from the official upstream releases (GitHub `yt-dlp` release, GitHub BtbN FFmpeg-Builds shared Windows zip, and Microsoft's WebView2 Fixed Version runtime page), are verified with SHA-256 when the upstream publishes a digest, are extracted with the inbox Windows `tar.exe`/`expand.exe` into a staging folder, and are activated atomically with the previous version kept until commit. Cancellation and removal clean temporary downloads and use the component store only. The WebView2 runtime can be removed only while no chat tiles are open; removal releases WebView2 resources first and is refused otherwise.
+- The **Logs** tab holds the `[logging] level` control and a read-only view of `streamviewer.log` plus the rotated `.1`-`.3` files. A file picker selects the log, **Follow** refreshes it about once per second while the tab is visible, **Refresh** reloads once, and **Open folder** shows the log directory. The viewer keeps the last 5000 lines and stays at the bottom only when it is already there, so scrolling back to read does not jump.
+- Saving writes the settings to the SQLite `settings` table and changes take effect on the next launch. Component installation, update checks, cancellation, and removal from the **Components** tab apply to the current session immediately (playback and preview tools are resolved for each new job, and chat availability updates when the WebView2 runtime is installed or removed).
 - The bottom of the page shows the Git commit the build came from (with a `-dirty` suffix when tracked files had uncommitted changes) and the local build timestamp.
 - On upgrade from an earlier version, an existing `config.ini` is imported once into an empty settings table. The database is authoritative afterwards, and `config.ini` is no longer written.
 
@@ -110,20 +111,25 @@ Use **Maximize** to focus on one stream inside the application window, or **Full
 
 Use **Pause** to hold a pane temporarily and resume it instantly, or **Stop** to end its playback while keeping the pane; **Play** after a stop reloads the stream at the live edge. Use **Restart** to stop the stream and resolve it again from scratch. Use **Disconnect** when you want to remove it from the workspace. Closing the last pane leaves a valid empty Player page.
 
-Open the full-page channel browser and click **Settings** to edit the application settings on the **General** tab. The **Logs** tab shows the application log read-only, with a picker for the current and previous log files, a **Follow** toggle, **Refresh**, and **Open folder**. Save the page and restart Stream Viewer to apply changes, including the logging level.
+Open the full-page channel browser and click **Settings** to edit the application settings on the **General** tab. The **Components** tab installs, updates, cancels, or removes the app-managed `yt-dlp`, FFmpeg, and optional WebView2 runtime, showing versions, progress, and errors. The **Logs** tab shows the application log read-only, with a picker for the current and previous log files, a **Follow** toggle, **Refresh**, and **Open folder**. Save the page and restart Stream Viewer to apply settings changes, including the logging level; component actions take effect immediately.
 
 ## Runtime requirements
 
-The shipped application must run on a clean Windows 10/11 x64 machine with nothing preinstalled:
+The shipped portable folder contains only Stream Viewer, Qt, `libmpv`, `WebView2Loader.dll`, and the compiler runtime DLLs. It must run on a clean Windows 10/11 x64 machine with nothing preinstalled:
 
 - No Qt installation.
 - No Python interpreter.
-- No FFmpeg installation.
+- No FFmpeg or `yt-dlp` installation, and neither executable is shipped in the package.
 - No Visual C++ redistributable.
-- No system Microsoft Edge WebView2 runtime; the pinned fixed-version runtime is bundled for chat tiles.
+- No system Microsoft Edge WebView2 runtime; the app-managed Fixed Version runtime is installed only when requested from Settings.
 - No entries required in `PATH`.
 
-Everything the application needs is placed next to the executable as a portable folder.
+Runtime components are installed on demand under `%LOCALAPPDATA%\StreamViewer\components\<component>\<version>\` with a `current` marker:
+
+- Missing `yt-dlp` and FFmpeg are downloaded automatically in the background on startup unless an explicit custom path override is configured. The first run therefore needs internet access for extraction and preview/DVR capture; without them, panes and DVR report actionable missing-tool errors, previews fall back as available, and chat/DVR limitations follow their normal fallback rules.
+- The optional WebView2 Fixed Version runtime is installed only by explicit action in **Settings > Components**. Until it is available, chat is disabled, **New chat** is disabled, and the Components tab explains the state.
+- Updates are never checked automatically. **Check for updates** in the Components tab resolves the latest official upstream release and installs it when newer; **Cancel** aborts an in-flight lookup, download, or extraction; **Remove** deletes all installed versions of one component. Explicit path overrides take precedence over the app-managed copy, and there is no implicit fallback to binaries next to the executable.
+- Downloaded files are verified with SHA-256 whenever upstream publishes a digest (GitHub release assets), staged and activated atomically, and a failed update keeps the previously working version. The FFmpeg package is BtbN's shared Windows build (`bin/ffmpeg.exe` plus its required DLLs); the WebView2 package is Microsoft's Fixed Version x64 `.cab`.
 
 ## Build requirements
 
@@ -151,13 +157,10 @@ All of them are pinned in [third_party/versions.json](third_party/versions.json)
 | --- | --- | --- |
 | Qt | 6.12.1, `win64_msvc2022_64` | Widgets UI, network, SQL, test framework |
 | libmpv | shinchiro build `20261210` | playback through the render API |
-| ffmpeg | shinchiro build `20261210` | single-frame preview capture |
-| yt-dlp | `2026.12.06`, standalone `.exe` | channel status and stream extraction |
 | WebView2 SDK | `1.0.4370.26` (NuGet) | chat tile headers and `WebView2Loader.dll` |
-| WebView2 runtime | `159.0.4402.70`, Fixed Version x64 | bundled browser runtime for chat tiles |
 | SQLite | 3.55.0 amalgamation | local channel storage, compiled into the application |
 
-`third_party/versions.json` is the single source of truth for these versions; do not pin them anywhere else.
+`third_party/versions.json` is the single source of truth for these build dependencies; do not pin them anywhere else. The runtime components `yt-dlp`, FFmpeg, and the optional WebView2 Fixed Version runtime are not build dependencies and are not pinned in the repository: the application resolves the latest official upstream releases directly when installing or checking for updates.
 
 Note: Qt 6.12 is the last Qt release line that supports Windows 10.
 
@@ -167,7 +170,7 @@ Note: Qt 6.12 is the last Qt release line that supports Windows 10.
 # once per machine, elevated: installs MSVC 2022 Build Tools via winget
 pwsh -File tools/setup-machine.ps1
 
-# per checkout: downloads Qt, libmpv, ffmpeg, yt-dlp, SQLite and WebView2 into third_party/
+# per checkout: downloads Qt, libmpv, SQLite and the WebView2 SDK into third_party/
 pwsh -File tools/fetch-deps.ps1
 ```
 
@@ -180,16 +183,13 @@ third_party/
   qt/6.12.1/msvc2022_64/   Qt kit
   qt/current               junction to the kit above
   libmpv/                  include/mpv/*.h, libmpv-2.dll, generated libmpv.lib
-  ffmpeg/bin/ffmpeg.exe
   sqlite/                  sqlite3.c, sqlite3.h
-  bin/yt-dlp.exe
   webview2/sdk/            WebView2 headers, WebView2Loader.dll and import library
-  webview2/runtime/        fixed-version msedgewebview2.exe runtime
   cache/                   verified archives and 7zr.exe
   .stamp                   what was installed and when
 ```
 
-`libmpv.lib` is generated from the DLL exports with `dumpbin`/`lib`, because the mpv-dev package ships a MinGW import library only. Extraction uses the pinned standalone `7zr.exe`: `Expand-Archive` cannot read the compression filters used by the published Qt, mpv and ffmpeg archives.
+`libmpv.lib` is generated from the DLL exports with `dumpbin`/`lib`, because the mpv-dev package ships a MinGW import library only. Extraction uses the pinned standalone `7zr.exe`: `Expand-Archive` cannot read the compression filters used by the published Qt and mpv archives.
 
 The Qt kit is downloaded straight from the Qt online repository. `tools/fetch-deps.ps1` reads the repository's `Updates.xml`, refuses any package version other than the one pinned in `third_party/versions.json`, and verifies every archive against the `.sha1` file published next to it. This avoids depending on `aqtinstall`, which does not understand the current Qt repository layout.
 
@@ -215,7 +215,7 @@ The build produces four static libraries, and only the application links all of 
 | --- | --- | --- |
 | `streamviewer_core` | `core/`, `database/`, `platforms/`, `services/`, `app/config.cpp`, `app/logging.cpp` | Domain logic, extraction, persistence. No Qt Widgets, no libmpv, no WebView2. |
 | `streamviewer_mpv` | `players/mpv/` | The only target that includes `mpv/client.h`. |
-| `streamviewer_webview` | `webview/` | The only target that includes WebView2 COM and native window hosting; used only for chat tiles. |
+| `streamviewer_webview` | `webview/` | The only target that includes WebView2 COM and native window hosting; used only for chat tiles. Links the SDK loader; the runtime is installed on demand. |
 | `streamviewer_ui` | `ui/` | Widgets, layering, panes; depends on the targets above. |
 
 The split exists so the tests never link libmpv: the pinned libmpv build imports `vulkan-1.dll` at load time, and a headless CI runner has no Vulkan loader.
@@ -238,9 +238,9 @@ Coverage includes URL recognition and channel identity parsing for all three pla
 pwsh -File tools/package.ps1
 ```
 
-The script copies the executable into `dist/StreamViewer-Release/`, runs `windeployqt --compiler-runtime`, bundles `libmpv-2.dll`, `ffmpeg.exe`, `yt-dlp.exe`, `WebView2Loader.dll`, and the fixed-version `WebView2Runtime/` folder, and copies the required Visual C++ runtime DLLs from the Visual Studio redistributable folder when `windeployqt` cannot locate them. Packaging fails if those DLLs are still missing, because the package would not start on a clean machine.
+The script copies the executable into `dist/StreamViewer-Release/`, runs `windeployqt --compiler-runtime`, bundles `libmpv-2.dll` and `WebView2Loader.dll`, and copies the required Visual C++ runtime DLLs from the Visual Studio redistributable folder when `windeployqt` cannot locate them. Packaging fails if those DLLs are still missing, because the package would not start on a clean machine. It does not bundle `yt-dlp.exe`, `ffmpeg.exe`, or a `WebView2Runtime/` folder; those are downloaded on demand by the application. The resulting package is therefore much smaller than the old full-binary bundle.
 
-The result must be verified on a clean Windows VM before a milestone is considered done.
+The result must be verified on a clean Windows VM before a milestone is considered done. On a clean offline machine the app must open and report the missing components; on first run with internet, missing `yt-dlp` and FFmpeg install in the background and the WebView2 runtime remains an explicit install action in Settings.
 
 ## Continuous integration
 
@@ -248,7 +248,7 @@ The result must be verified on a clean Windows VM before a milestone is consider
 
 1. `tools/fetch-deps.ps1` downloads the pinned dependencies. The verified archives in `third_party/cache` are cached between runs, and every restored file is still checked against its pin.
 2. `tools/build.ps1` builds `Release` and runs the full Qt Test suite.
-3. `tools/package.ps1` assembles the portable folder.
+3. `tools/package.ps1` assembles the portable folder containing only the executable, Qt, `libmpv`, `WebView2Loader.dll`, and the compiler runtime.
 4. The folder is zipped and published as a GitHub release tagged with the short commit ID of the pushed commit (for example `5515e06`). The `.zip` is the only asset.
 
 Pushing the same commit again (a re-run or a repeated push) updates that release and replaces the asset instead of failing. The job is pinned to `windows-2022` because the `dev` preset asks for the `Visual Studio 17 2022` generator, which newer runner images may drop.
@@ -259,7 +259,7 @@ CI only covers building, unit tests, and packaging. Live playback and the behavi
 
 ## Configuration
 
-Application settings are stored in the SQLite `settings` table in `%LOCALAPPDATA%\StreamViewer\channels.db` as `section/key` rows. The **General** tab of the **Settings** page in the full-page channel browser mirrors the sections and keys below, except that `logging/level` is on the **Logs** tab; saving writes the database from either tab, and changes take effect after restarting the application. Missing keys fall back to the defaults, and unknown keys are preserved. On upgrade from an earlier version, an existing `config.ini` next to the executable (or in `%LOCALAPPDATA%\StreamViewer`) is imported once into an empty settings table; it is not written afterwards.
+Application settings are stored in the SQLite `settings` table in `%LOCALAPPDATA%\StreamViewer\channels.db` as `section/key` rows. The **General** tab of the **Settings** page in the full-page channel browser mirrors the sections and keys below, except that `logging/level` is on the **Logs** tab; saving writes the database from either tab, and changes take effect after restarting the application. The **Components** tab manages runtime component downloads and takes effect immediately. Missing keys fall back to the defaults, and unknown keys are preserved. On upgrade from an earlier version, an existing `config.ini` next to the executable (or in `%LOCALAPPDATA%\StreamViewer`) is imported once into an empty settings table; it is not written afterwards.
 
 | Section | Key | Default | Meaning |
 | --- | --- | --- | --- |
@@ -272,8 +272,9 @@ Application settings are stored in the SQLite `settings` table in `%LOCALAPPDATA
 | `preview` | `kick_enabled` | `true` | Fetch and update previews for Kick channels. |
 | `preview` | `youtube_enabled` | `true` | Fetch and update previews for YouTube channels. |
 | `status` | `interval_seconds` | `60` | Online-status probe interval per channel (`5`–`3600` seconds). |
-| `media` | `ytdlp_path` | *(empty)* | Override for `yt-dlp.exe`; empty means next to the executable. |
-| `media` | `ffmpeg_path` | *(empty)* | Override for `ffmpeg.exe`; empty means next to the executable. |
+| `media` | `ytdlp_path` | *(empty)* | Override for `yt-dlp.exe`; empty uses the app-managed component. |
+| `media` | `ffmpeg_path` | *(empty)* | Override for `ffmpeg.exe`; empty uses the app-managed component. |
+| `webview` | `runtime_path` | *(empty)* | Override folder containing `msedgewebview2.exe`; empty uses the app-managed WebView2 runtime. |
 | `playback` | `default_quality` | `best` | Initial quality selection. |
 | `playback` | `stale_url_minutes` | `10` | Age after which a resolved URL must be re-extracted. |
 | `dvr` | `mode` | `off` | `off`, `buffer` (record and play from the buffer), or `separate` (direct playback plus recording). |
@@ -284,15 +285,19 @@ Application settings are stored in the SQLite `settings` table in `%LOCALAPPDATA
 | `avatars` | `refresh_hours` | `24` | Age after which a stored channel avatar is refreshed. |
 | `logging` | `level` | `info` | `error`, `warn`, `info`, or `debug`. |
 
-Logs are written to `%LOCALAPPDATA%\StreamViewer\logs` with rotation. Failed `yt-dlp` and FFmpeg invocations are logged with their command line, exit code, and a bounded amount of stderr. The **Logs** tab in Settings reads the current and rotated logs read-only without interrupting the logger.
+Runtime tool resolution checks the explicit override first (when non-empty), then the app-managed component under `%LOCALAPPDATA%\StreamViewer\components\<component>\<version>` via the `current` marker, and otherwise reports the tool as missing; it never falls back to a binary next to the executable. Paths are resolved per job, so a component installed from Settings becomes usable without restarting. If `ffmpeg` is missing, preview frame capture is skipped and DVR reports unavailable/falls back according to its mode rules; if `yt-dlp` is missing, status probes, stream extraction, and preview resolution fail with actionable errors and can be retried after installation.
 
-The channel list, cached profile avatars, and settings are stored in `%LOCALAPPDATA%\StreamViewer\channels.db`. The database schema is versioned and migrated on startup. Stored avatars are rendered immediately at startup and refreshed in the background after their cache lifetime expires; a failed refresh keeps the last good image.
+Logs are written to `%LOCALAPPDATA%\StreamViewer\logs` with rotation. Failed `yt-dlp` and FFmpeg invocations are logged with their command line, exit code, and a bounded amount of stderr. Component downloads, checksum verification, extraction, activation, cancellation, and removal are logged as well. The **Logs** tab in Settings reads the current and rotated logs read-only without interrupting the logger.
+
+The channel list, cached profile avatars, settings, and component installs live under `%LOCALAPPDATA%\StreamViewer`. Component versions are installed with staged extraction and atomic activation; the last working version is preserved on failure, and only application-owned component directories are removed. The database schema is versioned and migrated on startup. Stored avatars are rendered immediately at startup and refreshed in the background after their cache lifetime expires; a failed refresh keeps the last good image.
 
 ## Limitations
 
+- The portable package does not include `yt-dlp`, FFmpeg, or the WebView2 runtime. Missing `yt-dlp` and FFmpeg are downloaded automatically on startup, so the first launch needs internet access; if the download fails or the machine is offline, the Components tab reports the error and playback/previews/DVR report the missing tool. The WebView2 runtime is an explicit Settings action and chat stays disabled until it is installed.
 - The pinned libmpv build imports `vulkan-1.dll` at load time and renders through OpenGL. A machine without a Vulkan loader, or without an OpenGL-capable display driver, cannot start playback; the portable package does not ship a software OpenGL fallback.
 - YouTube channels are extracted through their `/live` URL, so a channel that is not currently broadcasting reports as offline instead of opening an older upload.
 - Kick does not expose an unauthenticated live thumbnail URL, so online Kick previews use the FFmpeg single-frame fallback. Avatars are resolved from the public Kick channel API, falling back to the channel page's Open Graph image; WebP profile images require the bundled Qt image formats plugin.
+- Component downloads resolve unofficial upstream release pages and GitHub API endpoints directly; if those change layout, the Components tab reports an unsupported-asset error instead of installing an unverified file. Upstream publishes SHA-256 digests for GitHub release assets (yt-dlp and FFmpeg) and the app verifies them; Microsoft's WebView2 runtime page does not publish a checksum, so its `.cab` is downloaded over HTTPS from the official Microsoft URL.
 - Online status and stream extraction depend on platform endpoints that are not stable public contracts and change without notice; status lookups fall back to `yt-dlp`, and failures are handled as recoverable states.
 - Some streams are unavailable due to geo restrictions, age gates, or subscriber-only access. Optional cookies can be supplied through the `network/cookies_file` setting; there is no authentication UI and no OAuth.
 - DVR records by copying the resolved media formats, so a platform or protected stream that cannot be read by FFmpeg may still play directly while DVR falls back or reports that it is unavailable. `separate` mode uses about twice the network bandwidth and opens two connections per playing pane.
