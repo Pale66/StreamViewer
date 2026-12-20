@@ -18,6 +18,7 @@ set(STREAMVIEWER_TESTS
     test_chat_drag
     test_chat_tabs
     test_config
+    test_components
     test_database
     test_image
     test_avatar
