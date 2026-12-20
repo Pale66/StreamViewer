@@ -15,7 +15,7 @@
       third_party/.stamp                     record of what was installed
 
     yt-dlp, FFmpeg and the WebView2 Fixed Version runtime are installed by the
-    application on demand under %LOCALAPPDATA%\StreamViewer\components and are
+    application on demand under <application directory>\Third party and are
     not fetched for the build.
 
     Re-running is cheap: cached archives and installed folders are reused.

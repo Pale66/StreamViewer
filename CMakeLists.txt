@@ -206,7 +206,7 @@ target_link_libraries(StreamViewer PRIVATE streamviewer_ui)
 
 # Keep the runtime DLLs next to the build output so the development build is
 # runnable. yt-dlp, FFmpeg and the WebView2 runtime are installed on demand
-# into %LOCALAPPDATA%\StreamViewer\components by the application itself.
+# into the application directory's Third party folder.
 add_custom_command(TARGET StreamViewer POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${MPV_ROOT}/libmpv-2.dll" "$<TARGET_FILE_DIR:StreamViewer>"
