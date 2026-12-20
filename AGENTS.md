@@ -21,7 +21,7 @@ documented in [README.md](README.md); keep them there instead of duplicating the
 - Modules: `app`, `core/{channel,layout,platform,player,chat}`, `platforms/{twitch,kick,youtube}`, `players/mpv`, `webview`, `ui/{channel_browser,multiview,settings}`, `database`, `services`.
 - The split tree is the single source of truth for layout. All panes are children of one stable container and are never reparented after creation; layout changes only update geometry.
 - Resolve build-time third-party paths from the CMake presets and `third_party/`, never from hard-coded toolchain paths.
-- Do not introduce a general-purpose browser engine or an authentication system. The single exception is the WebView2 runtime, installed on demand under the application data component store and used only by chat tiles to render the provider's own anonymous chat page; all other web access stays in the platform/network services described below.
+- Do not introduce a general-purpose browser engine or an authentication system. The single exception is the WebView2 runtime, installed on demand under the application directory's `Third party` component store and used only by chat tiles to render the provider's own anonymous chat page; all other web access stays in the platform/network services described below.
 
 ## View behavior
 
@@ -51,7 +51,7 @@ documented in [README.md](README.md); keep them there instead of duplicating the
 - A chat tile's top bar holds its tabs plus maximize, full screen, and close controls. Empty space in that bar drags the tile through the common pane-drag path.
 - All chat tiles share one session-live WebView pool owned by `MultiViewPage`. Each open stream session keeps one shared live WebView even when unselected on any tile, so background chats keep receiving messages and switching tabs stays instant without reloading history. Each tile attaches the shared WebView for its selected tab, and only views attached to a visible tile's selected tab are visible. Unselected tabs must not be destroyed, recreated, or navigated when selection changes. If several tiles select the same session at once, extra tiles use temporary duplicate live WebViews while the conflict exists; when it ends, the duplicate closes and the shared view remains. If a session's resolved chat URL changes, its views are replaced without touching other sessions. Closing the last chat tile releases all chat WebViews and the WebView2 environment while keeping the app-run ephemeral profile for the next chat tile.
 - Chat browsing is anonymous and read-only: use an ephemeral browser profile per application run, never offer login, never send chat from the app, restrict top-level navigation to the provider's own chat page, open external links and new windows in the system browser, and deny all browser permission requests.
-- Chat tiles use the WebView2 runtime installed on demand under the application data component store through the `streamviewer_webview` target; `WebView2Loader.dll` remains next to the executable. When no runtime is available, chat is disabled: **New chat** is disabled and no chat tiles can be created. Keep WebView2 COM and window lifecycle out of `streamviewer_core`; UI and tests depend on platform-agnostic chat metadata and URL sources.
+- Chat tiles use the WebView2 runtime installed on demand under the application directory's `Third party` component store through the `streamviewer_webview` target; `WebView2Loader.dll` remains next to the executable. When no runtime is available, chat is disabled: **New chat** is disabled and no chat tiles can be created. Keep WebView2 COM and window lifecycle out of `streamviewer_core`; UI and tests depend on platform-agnostic chat metadata and URL sources.
 - WebView child windows have native airspace above Qt-painted siblings. Hide native web content while a Qt drop preview overlays a chat tile and restore it afterwards without navigating or destroying the WebView.
 - Destroy shared WebView controllers deterministically when their stream session closes or the last chat tile closes, close tile-specific duplicates when their tile changes selection or closes, and destroy everything when the workspace closes or on application shutdown. Keep the ephemeral profile directory application-owned and remove it on shutdown; never leave `msedgewebview2` processes behind.
 
@@ -173,7 +173,7 @@ Model these concepts separately: `Channel` (local ID, platform, canonical URL, p
 
 ## Runtime components
 
-- `yt-dlp`, FFmpeg, and the optional WebView2 Fixed Version x64 runtime are not included in the portable package. They are installed under `%LOCALAPPDATA%\StreamViewer\components\<component>\<version>\` with a `current` marker, staged and activated atomically; the last working version is preserved on failure.
+- `yt-dlp`, FFmpeg, and the optional WebView2 Fixed Version x64 runtime are not included in the portable package. They are installed under `<application directory>\Third party\<component>\<version>\` with a `current` marker, staged and activated atomically; the last working version is preserved on failure.
 - The app resolves the latest official upstream releases directly over HTTPS when installing or when the user explicitly checks for updates: `yt-dlp` from its GitHub release, FFmpeg from the BtbN shared Windows build, and the WebView2 Fixed Version runtime from Microsoft's download page. Verify SHA-256 whenever upstream publishes it. No update polling runs automatically.
 - On startup, missing `yt-dlp` and FFmpeg are installed automatically in the background unless an explicit path override is configured. Playback and DVR report an actionable error/fallback while the needed tool is still missing.
 - WebView2 is installed only through explicit action in Settings. Without it chat is disabled. Removal releases all WebView2 resources first and is refused while chat tiles are open.
@@ -183,7 +183,7 @@ Model these concepts separately: `Channel` (local ID, platform, canonical URL, p
 ## Packaging rules
 
 - Keep the portable package small and self-contained for its own runtime: it must run without Qt, Python, a Visual C++ redistributable, `PATH` entries, or a system-installed WebView2 runtime.
-- Ship only the executable, Qt, `libmpv`, `WebView2Loader.dll`, and compiler runtime libraries. Do not ship `yt-dlp.exe`, `ffmpeg.exe`, or the WebView2 runtime; the application installs those on demand under its data directory.
+- Ship only the executable, Qt, `libmpv`, `WebView2Loader.dll`, compiler runtime libraries, and the empty `Third party` folder. Do not ship `yt-dlp.exe`, `ffmpeg.exe`, or the WebView2 runtime; the application installs those on demand into `Third party`.
 - Packaging is continuous: keep the package buildable at every checkpoint, and validate it on a clean Windows VM before calling a milestone done. On a clean offline machine the app must open and report the missing components.
 
 ## Logging and diagnostics
