@@ -5,10 +5,11 @@
 
 .DESCRIPTION
     Copies the executable, deploys Qt with windeployqt (including the compiler
-    runtime DLLs), and bundles libmpv and WebView2Loader.dll. yt-dlp, FFmpeg and
-    the optional WebView2 runtime are installed on demand by the application and
-    are not part of the package. The result must run on a clean Windows machine
-    with nothing installed.
+    runtime DLLs), bundles libmpv and WebView2Loader.dll, and creates the empty
+    Third party folder. yt-dlp, FFmpeg and the optional WebView2 runtime are
+    installed on demand by the application into Third party and are not part of
+    the package. The result must run on a clean Windows machine with nothing
+    installed.
 
 .PARAMETER Configuration
     Debug or Release. Debug packages are useful for local testing only.
@@ -83,6 +84,9 @@ if (-not (Test-Path $webViewLoader)) {
 }
 Write-Step 'bundling WebView2Loader.dll'
 Copy-Item $webViewLoader $dist
+
+Write-Step 'creating Third party folder'
+New-Item -ItemType Directory -Force -Path (Join-Path $dist 'Third party') | Out-Null
 
 $runtimeDlls = @('msvcp140.dll', 'msvcp140_1.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')
 $missingRuntime = @($runtimeDlls | Where-Object { -not (Test-Path (Join-Path $dist $_)) })
