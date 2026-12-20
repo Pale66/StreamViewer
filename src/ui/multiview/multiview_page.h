@@ -2,6 +2,7 @@
 
 #include "core/channel/channel.h"
 #include "core/chat/chat_tabs.h"
+#include "core/chat/webview2_runtime_choice.h"
 #include "core/layout/layout_tree.h"
 
 #include <QHash>
@@ -27,7 +28,8 @@ class MultiViewPage final : public QWidget
 
 public:
     MultiViewPage(PlayerManager& manager, const PlatformRegistry& registry,
-                  std::function<QString()> webViewRuntimePathProvider, QWidget* parent = nullptr);
+                  std::function<webview2_runtime::Locations()> webViewRuntimeLocationsProvider,
+                  QWidget* parent = nullptr);
     ~MultiViewPage() override;
 
     // True while the WebView2 runtime needed by chat tiles is available.

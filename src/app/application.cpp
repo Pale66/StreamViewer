@@ -77,7 +77,10 @@ bool Application::initialize(QString* error)
     m_window = std::make_unique<MainWindow>(
         m_config, m_settingsStore, m_registry, m_catalog, m_playerManager, m_statusService,
         m_avatarService, m_previewService, m_componentService,
-        [this]() { return m_config.webviewRuntimePath(); });
+        [this]() {
+            return webview2_runtime::Locations{m_config.webviewRuntimeOverride(),
+                                               m_config.webviewManagedRuntimeFolder()};
+        });
 
     connect(&m_componentService, &ComponentService::completed, this,
             [this](ComponentKind kind, bool success, const QString&) {

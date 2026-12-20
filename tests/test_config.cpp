@@ -419,7 +419,8 @@ void ConfigTest::resolvesExecutablePaths()
     Config config;
     QVERIFY(config.ytdlpPath().isEmpty());
     QVERIFY(config.ffmpegPath().isEmpty());
-    QVERIFY(config.webviewRuntimePath().isEmpty());
+    QVERIFY(config.webviewRuntimeOverride().isEmpty());
+    QVERIFY(config.webviewManagedRuntimeFolder().isEmpty());
     QVERIFY(!config.hasYtdlpOverride());
     QVERIFY(!config.hasFfmpegOverride());
     QVERIFY(!config.hasWebViewRuntimeOverride());
@@ -447,15 +448,18 @@ void ConfigTest::resolvesExecutablePaths()
     QCOMPARE(config.ffmpegPath(),
              QDir(managedVersionDir(root, ComponentKind::Ffmpeg, QStringLiteral("latest")))
                  .filePath(QStringLiteral("ffmpeg.exe")));
-    QCOMPARE(config.webviewRuntimePath(),
+    QCOMPARE(config.webviewManagedRuntimeFolder(),
              managedVersionDir(root, ComponentKind::WebView2, QStringLiteral("159.0.4402.72")));
+    QVERIFY(config.webviewRuntimeOverride().isEmpty());
 
     config.media.ytdlpPath = QStringLiteral("  C:/tools/yt-dlp.exe  ");
     config.media.ffmpegPath = QStringLiteral("C:/tools/ffmpeg.exe");
     config.webview.runtimePath = QStringLiteral("C:/WebView2/Runtime");
     QCOMPARE(config.ytdlpPath(), QStringLiteral("C:/tools/yt-dlp.exe"));
     QCOMPARE(config.ffmpegPath(), QStringLiteral("C:/tools/ffmpeg.exe"));
-    QCOMPARE(config.webviewRuntimePath(), QStringLiteral("C:/WebView2/Runtime"));
+    QCOMPARE(config.webviewRuntimeOverride(), QStringLiteral("C:/WebView2/Runtime"));
+    QCOMPARE(config.webviewManagedRuntimeFolder(),
+             managedVersionDir(root, ComponentKind::WebView2, QStringLiteral("159.0.4402.72")));
     QVERIFY(config.hasYtdlpOverride());
     QVERIFY(config.hasFfmpegOverride());
     QVERIFY(config.hasWebViewRuntimeOverride());

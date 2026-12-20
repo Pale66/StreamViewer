@@ -17,6 +17,7 @@ set(STREAMTILE_TESTS
     test_pane_drag
     test_chat_drag
     test_chat_tabs
+    test_chat_runtime
     test_config
     test_components
     test_database

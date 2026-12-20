@@ -4,6 +4,7 @@
 #include "app/logging.h"
 #include "database/settings_store.h"
 #include "services/component_service.h"
+#include "webview/webview2_runtime.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -248,10 +249,12 @@ SettingsPage::SettingsPage(SettingsStore& settingsStore, const Config& initialCo
     // [webview]
     QFormLayout* webviewForm = addSection(sections, QStringLiteral("[webview]"));
     m_webviewRuntimePath = new QLineEdit();
-    m_webviewRuntimePath->setPlaceholderText(QStringLiteral("Use the app-managed runtime when empty"));
+    m_webviewRuntimePath->setPlaceholderText(QStringLiteral("Use the system or app-managed runtime when empty"));
     addField(webviewForm, QStringLiteral("runtime_path"), m_webviewRuntimePath,
-             QStringLiteral("Override folder containing msedgewebview2.exe. Empty uses the "
-                            "app-managed WebView2 runtime installed from the Components tab."));
+             QStringLiteral("Override folder containing msedgewebview2.exe. Empty uses the system "
+                            "WebView2 runtime when available, otherwise the app-managed WebView2 "
+                            "runtime installed from the Components tab. A configured override is "
+                            "used exclusively."));
 
     // [playback]
     QFormLayout* playbackForm = addSection(sections, QStringLiteral("[playback]"));
@@ -336,8 +339,9 @@ SettingsPage::SettingsPage(SettingsStore& settingsStore, const Config& initialCo
 
     auto* componentsHint = new QLabel(QStringLiteral(
         "Missing yt-dlp and FFmpeg are installed automatically at startup. Updates and the "
-        "optional WebView2 runtime are installed only when you ask. Downloads come from the "
-        "official upstream releases into the Third party folder next to StreamTile.exe, and "
+        "optional app-managed WebView2 runtime are installed only when you ask; a system "
+        "WebView2 runtime already satisfies chat tiles without a download. Downloads come from "
+        "the official upstream releases into the Third party folder next to StreamTile.exe, and "
         "progress is shown below."),
         componentsTab);
     componentsHint->setWordWrap(true);
@@ -456,8 +460,9 @@ SettingsPage::SettingsPage(SettingsStore& settingsStore, const Config& initialCo
         QStringLiteral("Used for preview frame capture and DVR recording."));
     buildComponentPanel(
         ComponentKind::WebView2, QStringLiteral("WebView2 runtime (optional)"),
-        QStringLiteral("Fixed Version runtime used only by chat tiles. Without it, New chat is "
-                       "disabled."));
+        QStringLiteral("Optional app-managed Fixed Version runtime for chat tiles. Chat uses the "
+                       "system WebView2 runtime when available; install this copy to pin a "
+                       "version or when no system runtime is installed."));
     componentsContentLayout->addStretch(1);
 
     m_tabs->addTab(componentsTab, QStringLiteral("Components"));
@@ -766,6 +771,8 @@ void SettingsPage::updateComponent(ComponentKind kind)
     const QString overridePath = componentOverridePath(m_config, kind);
     const bool hasOverride = !overridePath.isEmpty();
     const bool busy = state.busy();
+    const QString systemWebViewVersion
+        = kind == ComponentKind::WebView2 ? installedSystemWebView2Version() : QString();
 
     QString summary;
     if (hasOverride) {
@@ -776,10 +783,24 @@ void SettingsPage::updateComponent(ComponentKind kind)
         } else {
             summary += QStringLiteral("  ·  overrides the app-managed %1").arg(name);
         }
+        if (kind == ComponentKind::WebView2 && !systemWebViewVersion.isEmpty()) {
+            summary += QStringLiteral("  ·  system runtime %1 detected (ignored while the override "
+                                      "is set)")
+                           .arg(systemWebViewVersion);
+        }
+    } else if (kind == ComponentKind::WebView2 && !systemWebViewVersion.isEmpty()) {
+        summary = QStringLiteral("Dependency satisfied: using the system WebView2 runtime %1 - no "
+                                 "download needed.")
+                      .arg(systemWebViewVersion);
+        if (state.installed()) {
+            summary += QStringLiteral(" App-managed Fixed Version runtime %1 is also installed and "
+                                      "ignored while the system runtime is available.")
+                           .arg(state.installedVersion);
+        }
     } else if (state.installed()) {
         summary = QStringLiteral("Installed version: %1").arg(state.installedVersion);
     } else if (kind == ComponentKind::WebView2) {
-        summary = QStringLiteral("Not installed — chat tiles are disabled.");
+        summary = QStringLiteral("Not installed - chat tiles are disabled.");
     } else {
         summary = QStringLiteral("Not installed.");
     }
@@ -825,14 +846,23 @@ void SettingsPage::updateComponent(ComponentKind kind)
     const QString overrideTip = QStringLiteral(
         "A custom path override is configured in General. Clear it and restart StreamTile "
         "to manage the app-managed %1 copy.").arg(name);
-    widgets.install->setToolTip(
-        hasOverride
-            ? overrideTip
-            : (state.installed()
-                   ? QStringLiteral("%1 is already installed. Use Check for updates for a newer release.")
-                         .arg(name)
-                   : QStringLiteral("Download and install the latest %1 from its official upstream release.")
-                         .arg(name)));
+    QString installTip;
+    if (hasOverride) {
+        installTip = overrideTip;
+    } else if (state.installed()) {
+        installTip = QStringLiteral("%1 is already installed. Use Check for updates for a newer release.")
+                         .arg(name);
+    } else if (kind == ComponentKind::WebView2 && !systemWebViewVersion.isEmpty()) {
+        installTip = QStringLiteral("The system WebView2 runtime %1 already satisfies chat tiles. "
+                                    "Installing the app-managed Fixed Version copy is optional and "
+                                    "pins a version.")
+                         .arg(systemWebViewVersion);
+    } else {
+        installTip = QStringLiteral("Download and install the latest %1 from its official upstream "
+                                    "release.")
+                         .arg(name);
+    }
+    widgets.install->setToolTip(installTip);
     widgets.check->setToolTip(
         hasOverride
             ? overrideTip

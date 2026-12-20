@@ -15,11 +15,12 @@
 #include <utility>
 
 MultiViewPage::MultiViewPage(PlayerManager& manager, const PlatformRegistry& registry,
-                             std::function<QString()> webViewRuntimePathProvider, QWidget* parent)
+                             std::function<webview2_runtime::Locations()> webViewRuntimeLocationsProvider,
+                             QWidget* parent)
     : QWidget(parent)
     , m_manager(manager)
     , m_registry(registry)
-    , m_chatRuntime(std::make_unique<WebView2Runtime>(std::move(webViewRuntimePathProvider)))
+    , m_chatRuntime(std::make_unique<WebView2Runtime>(std::move(webViewRuntimeLocationsProvider)))
     , m_chatPool(std::make_unique<ChatWebViewPool>(*m_chatRuntime, registry))
 {
     auto* layout = new QVBoxLayout(this);

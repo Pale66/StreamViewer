@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/chat/webview2_runtime_choice.h"
+
 #include <QMainWindow>
 #include <QString>
 
@@ -33,7 +35,8 @@ public:
                ChannelCatalog& catalog, PlayerManager& playerManager, StatusService& statusService,
                AvatarService& avatarService, PreviewService& previewService,
                ComponentService& componentService,
-               std::function<QString()> webViewRuntimePathProvider, QWidget* parent = nullptr);
+               std::function<webview2_runtime::Locations()> webViewRuntimeLocationsProvider,
+               QWidget* parent = nullptr);
 
     // Destroys the render surfaces before player backends are released.
     void prepareShutdown();
@@ -69,7 +72,7 @@ private:
     AvatarService& m_avatarService;
     PreviewService& m_previewService;
     ComponentService& m_componentService;
-    std::function<QString()> m_webViewRuntimePathProvider;
+    std::function<webview2_runtime::Locations()> m_webViewRuntimeLocationsProvider;
 
     QStackedWidget* m_stack = nullptr;
     QSplitter* m_contentSplitter = nullptr;

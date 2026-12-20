@@ -213,12 +213,13 @@ QString Config::ffmpegPath() const
     return installedComponentExecutable(componentsRoot(), ComponentKind::Ffmpeg);
 }
 
-QString Config::webviewRuntimePath() const
+QString Config::webviewRuntimeOverride() const
 {
-    const QString overridePath = webview.runtimePath.trimmed();
-    if (!overridePath.isEmpty()) {
-        return overridePath;
-    }
+    return webview.runtimePath.trimmed();
+}
+
+QString Config::webviewManagedRuntimeFolder() const
+{
     return installedRuntimeFolder(componentsRoot());
 }
 

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/chat/webview2_runtime_choice.h"
+
 #include <QObject>
 #include <QString>
 #include <QUrl>
@@ -9,22 +11,30 @@
 
 class QWidget;
 
+// Version of the installed system (Evergreen) WebView2 runtime, or empty when
+// none is available. Uses the WebView2Loader lookup, which also finds per-user
+// and per-machine installations.
+QString installedSystemWebView2Version();
+
 // Owns the WebView2 environment and one ephemeral browser profile per
-// application run. All chat WebViews share this runtime. The runtime folder is
-// resolved through a provider so installing or removing the app-managed
-// runtime takes effect without restarting. The WebView2 COM interfaces stay
-// behind PIMPL so UI headers never include the SDK.
+// application run. All chat WebViews share this runtime. The runtime source is
+// resolved each time an environment starts: an explicit webview/runtime_path
+// override is exclusive; otherwise the system Evergreen runtime is preferred
+// and the app-managed Fixed Version runtime is the fallback. The locations are
+// resolved through a provider so installing or removing the app-managed copy
+// takes effect without restarting. The WebView2 COM interfaces stay behind
+// PIMPL so UI headers never include the SDK.
 class WebView2Runtime final : public QObject
 {
     Q_OBJECT
 
 public:
-    explicit WebView2Runtime(std::function<QString()> runtimeFolderProvider,
+    explicit WebView2Runtime(std::function<webview2_runtime::Locations()> runtimeLocationsProvider,
                              QObject* parent = nullptr);
     ~WebView2Runtime() override;
 
-    // True when the provider currently points at a runtime folder containing
-    // msedgewebview2.exe.
+    // True when an explicit override is valid, the system runtime is
+    // installed, or the app-managed Fixed Version runtime is installed.
     bool isAvailable() const;
 
     // Creates a live chat WebView. The runtime starts the environment lazily
@@ -54,6 +64,7 @@ signals:
 private:
     friend class WebView2View;
     void startEnvironment();
+    void tryNextCandidate();
     struct Impl;
     std::unique_ptr<Impl> m_impl;
 };

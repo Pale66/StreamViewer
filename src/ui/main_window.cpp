@@ -51,7 +51,8 @@ MainWindow::MainWindow(const Config& config, SettingsStore& settingsStore, const
                        ChannelCatalog& catalog, PlayerManager& playerManager, StatusService& statusService,
                        AvatarService& avatarService, PreviewService& previewService,
                        ComponentService& componentService,
-                       std::function<QString()> webViewRuntimePathProvider, QWidget* parent)
+                       std::function<webview2_runtime::Locations()> webViewRuntimeLocationsProvider,
+                       QWidget* parent)
     : QMainWindow(parent)
     , m_registry(registry)
     , m_catalog(catalog)
@@ -61,7 +62,7 @@ MainWindow::MainWindow(const Config& config, SettingsStore& settingsStore, const
     , m_avatarService(avatarService)
     , m_previewService(previewService)
     , m_componentService(componentService)
-    , m_webViewRuntimePathProvider(std::move(webViewRuntimePathProvider))
+    , m_webViewRuntimeLocationsProvider(std::move(webViewRuntimeLocationsProvider))
 {
     m_statusIntervalSeconds = config.status.intervalSeconds;
     buildUi(config);
@@ -103,7 +104,7 @@ void MainWindow::buildUi(const Config& config)
     m_stack = new QStackedWidget(central);
     m_browser = new ChannelBrowserPage(m_registry, m_catalog, config.ui.columns,
                                        ChannelBrowserPage::Mode::FullPage, m_stack);
-    m_multiView = new MultiViewPage(m_playerManager, m_registry, m_webViewRuntimePathProvider, m_stack);
+    m_multiView = new MultiViewPage(m_playerManager, m_registry, m_webViewRuntimeLocationsProvider, m_stack);
     m_settingsPage = new SettingsPage(
         m_settingsStore, config, m_componentService,
         [this]() { return m_multiView ? m_multiView->chatTileCount() : 0; },
@@ -273,6 +274,7 @@ void MainWindow::showPlayerPage()
         syncSidebarInstant();
     }
     m_sidebarToggle->setAvailable(!m_fullScreen);
+    refreshChatAvailability();
     updatePreviewActivity();
 }
 
@@ -289,6 +291,7 @@ void MainWindow::showFullBrowser()
     m_sidebar->setMinimumWidth(Config::kSidebarMinWidth);
     m_sidebar->setMaximumWidth(QWIDGETSIZE_MAX);
     m_contentSplitter->setChildrenCollapsible(false);
+    refreshChatAvailability();
     updatePreviewActivity();
 }
 

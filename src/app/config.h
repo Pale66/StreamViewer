@@ -93,9 +93,11 @@ public:
     // otherwise an empty string when the component is missing.
     QString ytdlpPath() const;
     QString ffmpegPath() const;
-    // Folder containing msedgewebview2.exe, or empty when neither an override
-    // nor an installed managed runtime exists.
-    QString webviewRuntimePath() const;
+    // Raw webview/runtime_path override, empty when unset.
+    QString webviewRuntimeOverride() const;
+    // Folder of the installed app-managed Fixed Version runtime, or empty when
+    // none is installed under <application directory>\Third party.
+    QString webviewManagedRuntimeFolder() const;
     // True when Settings holds a nonempty override for the component.
     bool hasYtdlpOverride() const;
     bool hasFfmpegOverride() const;

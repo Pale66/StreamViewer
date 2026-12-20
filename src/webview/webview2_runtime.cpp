@@ -1,12 +1,14 @@
 #include "webview/webview2_runtime.h"
 
 #include <QCoreApplication>
+#include <QDebug>
 #include <QDir>
 #include <QEventLoop>
 #include <QFileInfo>
 #include <QMetaObject>
 #include <QPointer>
 #include <QStandardPaths>
+#include <QStringList>
 #include <QThread>
 #include <QTimer>
 #include <QUuid>
@@ -27,19 +29,63 @@
 
 using Microsoft::WRL::ComPtr;
 
+QString installedSystemWebView2Version()
+{
+    LPWSTR raw = nullptr;
+    const HRESULT hr = GetAvailableCoreWebView2BrowserVersionString(nullptr, &raw);
+    if (FAILED(hr) || !raw) {
+        if (raw) {
+            CoTaskMemFree(raw);
+        }
+        return {};
+    }
+    const QString version = QString::fromWCharArray(raw);
+    CoTaskMemFree(raw);
+    return version;
+}
+
 namespace {
 
-QString resolveRuntimeFolder(const std::function<QString()>& provider)
+bool hasRuntimeExecutable(const QString& folder)
 {
-    if (!provider) {
-        return {};
+    const QString trimmed = folder.trimmed();
+    if (trimmed.isEmpty()) {
+        return false;
     }
-    const QString folder = provider().trimmed();
-    if (folder.isEmpty()) {
-        return {};
+    const QString executable = QDir(trimmed).filePath(QStringLiteral("msedgewebview2.exe"));
+    return QFileInfo::exists(executable);
+}
+
+webview2_runtime::Inventory buildInventory(
+    const std::function<webview2_runtime::Locations()>& provider)
+{
+    webview2_runtime::Inventory inventory;
+    if (provider) {
+        const webview2_runtime::Locations locations = provider();
+        const QString overrideFolder = locations.overrideFolder.trimmed();
+        if (!overrideFolder.isEmpty()) {
+            inventory.overrideFolder = overrideFolder;
+            inventory.overrideValid = hasRuntimeExecutable(overrideFolder);
+        }
+        if (hasRuntimeExecutable(locations.managedFolder)) {
+            inventory.managedFolder = QDir::cleanPath(locations.managedFolder.trimmed());
+        }
     }
-    const QString executable = QDir(folder).filePath(QStringLiteral("msedgewebview2.exe"));
-    return QFileInfo::exists(executable) ? QDir::cleanPath(folder) : QString();
+    inventory.systemVersion = installedSystemWebView2Version();
+    return inventory;
+}
+
+QString sourceLabel(webview2_runtime::Source source)
+{
+    switch (source) {
+    case webview2_runtime::Source::Override:
+        return QStringLiteral("configured WebView2 runtime");
+    case webview2_runtime::Source::System:
+        return QStringLiteral("system WebView2 runtime");
+    case webview2_runtime::Source::Managed:
+        return QStringLiteral("app-managed WebView2 runtime");
+    }
+    return {};
 }
 
 QUrl urlFromCoString(LPWSTR raw)
@@ -97,11 +143,12 @@ void waitForProcesses(const std::set<unsigned long>& processIds)
 struct WebView2Runtime::Impl
 {
     WebView2Runtime* q = nullptr;
-    std::function<QString()> runtimeFolderProvider;
-    QString runtimeFolder;
+    std::function<webview2_runtime::Locations()> locationsProvider;
     QString profileDir;
     ComPtr<ICoreWebView2Environment> environment;
     QList<QPointer<WebView2View>> views;
+    QList<webview2_runtime::Candidate> candidates;
+    QStringList candidateErrors;
     std::set<unsigned long> browserProcessIds;
     QWidget* parkingHost = nullptr;
     bool comInitialized = false;
@@ -110,6 +157,7 @@ struct WebView2Runtime::Impl
     bool shutdown = false;
     bool failed = false;
     QString error;
+    int candidateIndex = 0;
     int generation = 0;
 
     HWND parkingHwnd()
@@ -132,6 +180,27 @@ struct WebView2Runtime::Impl
         environmentRequested = false;
         environmentReady = false;
         emit q->failed(message);
+    }
+
+    // Records why a candidate failed and moves on to the next one, or reports
+    // a combined error once every candidate has been tried.
+    void candidateFailed(const webview2_runtime::Candidate& candidate, HRESULT result)
+    {
+        const QString action = candidate.folder.isEmpty()
+            ? QStringLiteral("WebView2 environment creation failed")
+            : QStringLiteral("WebView2 environment creation failed for %1")
+                  .arg(QDir::toNativeSeparators(candidate.folder));
+        const QString detail = hresultError(action, result);
+        candidateErrors.append(QStringLiteral("%1: %2").arg(sourceLabel(candidate.source), detail));
+        qWarning("WebView2 runtime unavailable (%s): %s",
+                 qPrintable(sourceLabel(candidate.source)), qPrintable(detail));
+        ++candidateIndex;
+        if (candidateIndex < candidates.size()) {
+            q->tryNextCandidate();
+            return;
+        }
+        fail(QStringLiteral("Could not start a WebView2 runtime. %1")
+                 .arg(candidateErrors.join(QStringLiteral("; "))));
     }
 };
 
@@ -212,12 +281,13 @@ struct WebView2View::Impl
     }
 };
 
-WebView2Runtime::WebView2Runtime(std::function<QString()> runtimeFolderProvider, QObject* parent)
+WebView2Runtime::WebView2Runtime(std::function<webview2_runtime::Locations()> runtimeLocationsProvider,
+                                 QObject* parent)
     : QObject(parent)
     , m_impl(std::make_unique<Impl>())
 {
     m_impl->q = this;
-    m_impl->runtimeFolderProvider = std::move(runtimeFolderProvider);
+    m_impl->locationsProvider = std::move(runtimeLocationsProvider);
 }
 
 WebView2Runtime::~WebView2Runtime()
@@ -230,7 +300,7 @@ bool WebView2Runtime::isAvailable() const
     if (!m_impl || m_impl->shutdown) {
         return false;
     }
-    return !resolveRuntimeFolder(m_impl->runtimeFolderProvider).isEmpty();
+    return webview2_runtime::available(buildInventory(m_impl->locationsProvider));
 }
 
 bool WebView2Runtime::isFailed() const
@@ -250,13 +320,23 @@ void WebView2Runtime::startEnvironment()
     }
     m_impl->environmentRequested = true;
 
-    const QString runtimeFolder = resolveRuntimeFolder(m_impl->runtimeFolderProvider);
-    if (runtimeFolder.isEmpty()) {
-        m_impl->fail(QStringLiteral(
-            "The WebView2 runtime is not installed. Open Settings > Components to install it."));
+    const webview2_runtime::Inventory inventory = buildInventory(m_impl->locationsProvider);
+    m_impl->candidates = webview2_runtime::candidates(inventory);
+    m_impl->candidateErrors.clear();
+    m_impl->candidateIndex = 0;
+    if (m_impl->candidates.isEmpty()) {
+        const QString overrideFolder = inventory.overrideFolder.trimmed();
+        if (!overrideFolder.isEmpty()) {
+            m_impl->fail(QStringLiteral(
+                "The configured WebView2 runtime path does not contain msedgewebview2.exe: %1")
+                .arg(QDir::toNativeSeparators(overrideFolder)));
+        } else {
+            m_impl->fail(QStringLiteral(
+                "No WebView2 runtime is available. Install Microsoft Edge WebView2 Runtime, or "
+                "install the app-managed runtime from Settings > Components."));
+        }
         return;
     }
-    m_impl->runtimeFolder = runtimeFolder;
 
     if (m_impl->profileDir.isEmpty()) {
         const QString base = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
@@ -274,13 +354,24 @@ void WebView2Runtime::startEnvironment()
         m_impl->comInitialized = SUCCEEDED(comResult);
     }
 
+    tryNextCandidate();
+}
+
+void WebView2Runtime::tryNextCandidate()
+{
+    if (!m_impl || m_impl->shutdown || m_impl->environmentReady
+        || m_impl->candidateIndex >= m_impl->candidates.size()) {
+        return;
+    }
+    const webview2_runtime::Candidate candidate = m_impl->candidates.at(m_impl->candidateIndex);
     const int generation = m_impl->generation;
-    const std::wstring runtimeWide = QDir::toNativeSeparators(m_impl->runtimeFolder).toStdWString();
+    const std::wstring runtimeWide
+        = QDir::toNativeSeparators(candidate.folder).toStdWString();
     const std::wstring profileWide = QDir::toNativeSeparators(m_impl->profileDir).toStdWString();
     QPointer<WebView2Runtime> self(this);
     auto handler = Microsoft::WRL::Callback<
         ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
-        [self, generation](HRESULT result, ICoreWebView2Environment* environment) -> HRESULT {
+        [self, generation, candidate](HRESULT result, ICoreWebView2Environment* environment) -> HRESULT {
             if (!self) {
                 return S_OK;
             }
@@ -288,20 +379,30 @@ void WebView2Runtime::startEnvironment()
             if (impl.shutdown || generation != impl.generation) {
                 return S_OK;
             }
-            impl.environmentRequested = false;
             if (FAILED(result) || !environment) {
-                impl.fail(hresultError(QStringLiteral("WebView2 environment creation failed"), result));
+                impl.candidateFailed(candidate, result);
                 return S_OK;
             }
+            impl.environmentRequested = false;
             impl.environment = environment;
             impl.environmentReady = true;
+            if (candidate.source == webview2_runtime::Source::System) {
+                qInfo("Using system WebView2 runtime %s", qPrintable(candidate.version));
+            } else if (candidate.source == webview2_runtime::Source::Override) {
+                qInfo("Using configured WebView2 runtime: %s",
+                      qPrintable(QDir::toNativeSeparators(candidate.folder)));
+            } else {
+                qInfo("Using app-managed WebView2 runtime: %s",
+                      qPrintable(QDir::toNativeSeparators(candidate.folder)));
+            }
             emit self->environmentReady();
             return S_OK;
         });
     const HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(
-        runtimeWide.c_str(), profileWide.c_str(), nullptr, handler.Get());
+        candidate.folder.isEmpty() ? nullptr : runtimeWide.c_str(),
+        profileWide.c_str(), nullptr, handler.Get());
     if (FAILED(hr)) {
-        m_impl->fail(hresultError(QStringLiteral("Could not start the WebView2 runtime"), hr));
+        m_impl->candidateFailed(candidate, hr);
     }
 }
 
@@ -334,8 +435,12 @@ void WebView2Runtime::releaseEnvironment()
     m_impl->environmentReady = false;
     waitForProcesses(m_impl->browserProcessIds);
     m_impl->browserProcessIds.clear();
-    // A later chat tile may resolve a newly installed or reinstalled runtime.
-    m_impl->runtimeFolder.clear();
+    // A later chat tile resolves the runtime source again so a newly installed
+    // or removed app-managed runtime, or a newly available system runtime,
+    // takes effect without restarting.
+    m_impl->candidates.clear();
+    m_impl->candidateErrors.clear();
+    m_impl->candidateIndex = 0;
     m_impl->failed = false;
     m_impl->error.clear();
 }
@@ -349,8 +454,8 @@ void WebView2Runtime::shutdown()
     m_impl->shutdown = true;
     ++m_impl->generation;
 
-    // The fixed-version browser process exits shortly after its last controller
-    // and environment are released. releaseEnvironment() already gave it a
+    // The browser process exits shortly after its last controller and
+    // environment are released. releaseEnvironment() already gave it a
     // bounded chance to exit before the ephemeral profile is removed.
     if (!m_impl->profileDir.isEmpty()) {
         bool removed = false;
