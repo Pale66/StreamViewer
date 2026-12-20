@@ -8,6 +8,8 @@
 #include <QObject>
 #include <QString>
 
+#include <functional>
+
 class PlatformRegistry;
 class ProcessRunner;
 struct ProcessResult;
@@ -33,6 +35,8 @@ class StatusService : public QObject
 public:
     StatusService(ProcessRunner& runner, const PlatformRegistry& registry, QNetworkAccessManager& network,
                   QString ytdlpPath, QString cookiesFile, QObject* parent = nullptr);
+    StatusService(ProcessRunner& runner, const PlatformRegistry& registry, QNetworkAccessManager& network,
+                  std::function<QString()> ytdlpPathProvider, QString cookiesFile, QObject* parent = nullptr);
     ~StatusService() override;
 
     void setChannels(const QList<Channel>& channels, int intervalSeconds);
@@ -73,7 +77,7 @@ private:
     ProcessRunner& m_runner;
     const PlatformRegistry& m_registry;
     QNetworkAccessManager& m_network;
-    QString m_ytdlpPath;
+    std::function<QString()> m_ytdlpPath;
     QString m_cookiesFile;
     QHash<qint64, Entry> m_entries;
     int m_intervalSeconds = 60;

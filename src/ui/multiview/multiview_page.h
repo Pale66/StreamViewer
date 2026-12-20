@@ -7,6 +7,7 @@
 #include <QHash>
 #include <QWidget>
 
+#include <functional>
 #include <memory>
 
 class ChatTile;
@@ -25,8 +26,17 @@ class MultiViewPage final : public QWidget
     Q_OBJECT
 
 public:
-    MultiViewPage(PlayerManager& manager, const PlatformRegistry& registry, QWidget* parent = nullptr);
+    MultiViewPage(PlayerManager& manager, const PlatformRegistry& registry,
+                  std::function<QString()> webViewRuntimePathProvider, QWidget* parent = nullptr);
     ~MultiViewPage() override;
+
+    // True while the WebView2 runtime needed by chat tiles is available.
+    bool isChatAvailable() const;
+    // Number of open session-only chat tiles.
+    int chatTileCount() const;
+    // Releases WebView2 views and the environment while keeping the
+    // application-run ephemeral profile. Refused while chat tiles are open.
+    void releaseChatResources();
 
     QString openChannel(const Channel& channel);
     // Opens a channel and, when it is new, inserts its pane on the requested

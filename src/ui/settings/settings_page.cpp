@@ -3,6 +3,7 @@
 #include "app/build_info.h"
 #include "app/logging.h"
 #include "database/settings_store.h"
+#include "services/component_service.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -16,6 +17,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -26,6 +28,8 @@
 #include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
+
+#include <utility>
 
 namespace {
 
@@ -73,11 +77,36 @@ QString formatFileSize(qint64 bytes)
     return QStringLiteral("%1 MB").arg(QString::number(bytes / (1024.0 * 1024.0), 'f', 1));
 }
 
+QString componentOverridePath(const Config& config, ComponentKind kind)
+{
+    switch (kind) {
+    case ComponentKind::YtDlp:
+        return config.media.ytdlpPath.trimmed();
+    case ComponentKind::Ffmpeg:
+        return config.media.ffmpegPath.trimmed();
+    case ComponentKind::WebView2:
+        return config.webview.runtimePath.trimmed();
+    }
+    return {};
+}
+
+size_t componentIndex(ComponentKind kind)
+{
+    return static_cast<size_t>(kind);
+}
+
 } // namespace
 
-SettingsPage::SettingsPage(SettingsStore& settingsStore, const Config& initialConfig, QWidget* parent)
+SettingsPage::SettingsPage(SettingsStore& settingsStore, const Config& initialConfig,
+                           ComponentService& componentService,
+                           std::function<int()> chatTileCountProvider,
+                           std::function<void()> releaseChatResources, QWidget* parent)
     : QWidget(parent)
     , m_store(settingsStore)
+    , m_componentService(componentService)
+    , m_config(initialConfig)
+    , m_chatTileCount(std::move(chatTileCountProvider))
+    , m_releaseChatResources(std::move(releaseChatResources))
 {
     setObjectName(QStringLiteral("settingsPage"));
     setStyleSheet(QStringLiteral(
@@ -104,6 +133,11 @@ SettingsPage::SettingsPage(SettingsStore& settingsStore, const Config& initialCo
         " border-radius: 4px; padding: 5px 12px; }"
         "QPushButton#settingsActionButton:hover { border-color: #3d7eff; }"
         "QPushButton#settingsActionButton:pressed { background: #3d7eff; border-color: #3d7eff; }"
+        "QPushButton#settingsActionButton:disabled { background: #1c1f25; color: #6b7280;"
+        " border-color: #2a2e36; }"
+        "QProgressBar { background: #1b1d22; color: #e6e8ec; border: 1px solid #333842;"
+        " border-radius: 4px; text-align: center; font-size: 11px; }"
+        "QProgressBar::chunk { background: #3d7eff; border-radius: 3px; }"
         "QPushButton#saveSettingsButton { background: #2e3440; color: #e6e8ec; border: 1px solid #4b5160;"
         " border-radius: 4px; padding: 6px 18px; }"
         "QPushButton#saveSettingsButton:hover { border-color: #3d7eff; }"
@@ -201,13 +235,23 @@ SettingsPage::SettingsPage(SettingsStore& settingsStore, const Config& initialCo
     // [media]
     QFormLayout* mediaForm = addSection(sections, QStringLiteral("[media]"));
     m_ytdlpPath = new QLineEdit();
-    m_ytdlpPath->setPlaceholderText(QStringLiteral("Next to the executable when empty"));
+    m_ytdlpPath->setPlaceholderText(QStringLiteral("Use the app-managed component when empty"));
     addField(mediaForm, QStringLiteral("ytdlp_path"), m_ytdlpPath,
-             QStringLiteral("Override for yt-dlp.exe. Empty means next to the executable."));
+             QStringLiteral("Override for yt-dlp.exe. Empty uses the app-managed component "
+                            "installed from the Components tab."));
     m_ffmpegPath = new QLineEdit();
-    m_ffmpegPath->setPlaceholderText(QStringLiteral("Next to the executable when empty"));
+    m_ffmpegPath->setPlaceholderText(QStringLiteral("Use the app-managed component when empty"));
     addField(mediaForm, QStringLiteral("ffmpeg_path"), m_ffmpegPath,
-             QStringLiteral("Override for ffmpeg.exe. Empty means next to the executable."));
+             QStringLiteral("Override for ffmpeg.exe. Empty uses the app-managed component "
+                            "installed from the Components tab."));
+
+    // [webview]
+    QFormLayout* webviewForm = addSection(sections, QStringLiteral("[webview]"));
+    m_webviewRuntimePath = new QLineEdit();
+    m_webviewRuntimePath->setPlaceholderText(QStringLiteral("Use the app-managed runtime when empty"));
+    addField(webviewForm, QStringLiteral("runtime_path"), m_webviewRuntimePath,
+             QStringLiteral("Override folder containing msedgewebview2.exe. Empty uses the "
+                            "app-managed WebView2 runtime installed from the Components tab."));
 
     // [playback]
     QFormLayout* playbackForm = addSection(sections, QStringLiteral("[playback]"));
@@ -281,6 +325,151 @@ SettingsPage::SettingsPage(SettingsStore& settingsStore, const Config& initialCo
     scroll->setWidget(content);
     generalLayout->addWidget(scroll);
     m_tabs->addTab(generalTab, QStringLiteral("General"));
+
+    // ---------------------------------------------------------------------
+    // Components tab: on-demand downloads of the official upstream tools.
+    // ---------------------------------------------------------------------
+    auto* componentsTab = new QWidget(m_tabs);
+    auto* componentsLayout = new QVBoxLayout(componentsTab);
+    componentsLayout->setContentsMargins(12, 12, 12, 12);
+    componentsLayout->setSpacing(8);
+
+    auto* componentsHint = new QLabel(QStringLiteral(
+        "Missing yt-dlp and FFmpeg are installed automatically at startup. Updates and the "
+        "optional WebView2 runtime are installed only when you ask. Downloads come from the "
+        "official upstream releases and progress is shown below."),
+        componentsTab);
+    componentsHint->setWordWrap(true);
+    componentsHint->setStyleSheet(QStringLiteral("color: #8f96a3;"));
+    componentsLayout->addWidget(componentsHint);
+
+    m_componentsNotice = new QLabel(componentsTab);
+    m_componentsNotice->setWordWrap(true);
+    m_componentsNotice->setVisible(false);
+    componentsLayout->addWidget(m_componentsNotice);
+
+    auto* componentScroll = new QScrollArea(componentsTab);
+    componentScroll->setWidgetResizable(true);
+    componentScroll->setFrameShape(QFrame::NoFrame);
+    componentScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    componentScroll->setStyleSheet(QStringLiteral(
+        "QScrollArea { background: transparent; }"
+        "QScrollArea > QWidget > QWidget { background: transparent; }"));
+
+    auto* componentsContent = new QWidget(componentScroll);
+    auto* componentsContentLayout = new QVBoxLayout(componentsContent);
+    componentsContentLayout->setContentsMargins(0, 0, 8, 8);
+    componentsContentLayout->setSpacing(10);
+    componentScroll->setWidget(componentsContent);
+    componentsLayout->addWidget(componentScroll, 1);
+
+    const auto makeActionButton = [](const QString& text, const QString& accessibleName,
+                                     const QString& tooltip, QWidget* parent) {
+        auto* button = new QPushButton(text, parent);
+        button->setObjectName(QStringLiteral("settingsActionButton"));
+        button->setCursor(Qt::PointingHandCursor);
+        button->setAccessibleName(accessibleName);
+        button->setToolTip(tooltip);
+        return button;
+    };
+
+    const auto buildComponentPanel = [&](ComponentKind kind, const QString& title,
+                                         const QString& description) {
+        ComponentWidgets& widgets = m_componentWidgets[componentIndex(kind)];
+        const QString name = componentDisplayName(kind);
+        auto* group = new QGroupBox(title, componentsContent);
+        auto* groupLayout = new QVBoxLayout(group);
+        groupLayout->setContentsMargins(12, 14, 12, 12);
+        groupLayout->setSpacing(6);
+
+        auto* descriptionLabel = new QLabel(description, group);
+        descriptionLabel->setWordWrap(true);
+        descriptionLabel->setStyleSheet(QStringLiteral("color: #8f96a3;"));
+        groupLayout->addWidget(descriptionLabel);
+
+        widgets.summary = new QLabel(group);
+        widgets.summary->setWordWrap(true);
+        widgets.summary->setStyleSheet(QStringLiteral("color: #e6e8ec; font-weight: 600;"));
+        widgets.summary->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        groupLayout->addWidget(widgets.summary);
+
+        widgets.message = new QLabel(group);
+        widgets.message->setWordWrap(true);
+        widgets.message->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        groupLayout->addWidget(widgets.message);
+
+        widgets.progress = new QProgressBar(group);
+        widgets.progress->setFixedHeight(16);
+        widgets.progress->setTextVisible(true);
+        widgets.progress->hide();
+        groupLayout->addWidget(widgets.progress);
+
+        auto* buttonRow = new QHBoxLayout();
+        buttonRow->setSpacing(8);
+        widgets.install = makeActionButton(
+            QStringLiteral("Install"), QStringLiteral("Install %1").arg(name),
+            QStringLiteral("Download and install the latest %1 from its official upstream release.")
+                .arg(name),
+            group);
+        widgets.check = makeActionButton(
+            QStringLiteral("Check for updates"), QStringLiteral("Check for %1 updates").arg(name),
+            QStringLiteral("Check the official %1 release for a newer version. Updates are only "
+                           "checked when you ask.")
+                .arg(name),
+            group);
+        widgets.cancel = makeActionButton(
+            QStringLiteral("Cancel"), QStringLiteral("Cancel %1 installation").arg(name),
+            QStringLiteral("Cancel the current %1 download or installation.").arg(name), group);
+        widgets.remove = makeActionButton(
+            QStringLiteral("Remove"), QStringLiteral("Remove %1").arg(name),
+            kind == ComponentKind::WebView2
+                ? QStringLiteral("Remove the app-managed WebView2 runtime. Close all chat tiles first.")
+                : QStringLiteral("Remove the app-managed %1 from the component store.").arg(name),
+            group);
+        buttonRow->addWidget(widgets.install);
+        buttonRow->addWidget(widgets.check);
+        buttonRow->addWidget(widgets.cancel);
+        buttonRow->addStretch(1);
+        buttonRow->addWidget(widgets.remove);
+        groupLayout->addLayout(buttonRow);
+
+        componentsContentLayout->addWidget(group);
+
+        connect(widgets.install, &QPushButton::clicked, this,
+                [this, kind]() { m_componentService.install(kind); });
+        connect(widgets.check, &QPushButton::clicked, this,
+                [this, kind]() { m_componentService.checkForUpdates(kind); });
+        connect(widgets.cancel, &QPushButton::clicked, this, [this, kind]() {
+            m_componentService.cancel(kind);
+            updateComponent(kind);
+        });
+        connect(widgets.remove, &QPushButton::clicked, this,
+                [this, kind]() { removeComponent(kind); });
+    };
+
+    buildComponentPanel(
+        ComponentKind::YtDlp, QStringLiteral("yt-dlp"),
+        QStringLiteral("Used for stream extraction, status fallback probes, and preview resolution."));
+    buildComponentPanel(
+        ComponentKind::Ffmpeg, QStringLiteral("FFmpeg"),
+        QStringLiteral("Used for preview frame capture and DVR recording."));
+    buildComponentPanel(
+        ComponentKind::WebView2, QStringLiteral("WebView2 runtime (optional)"),
+        QStringLiteral("Fixed Version runtime used only by chat tiles. Without it, New chat is "
+                       "disabled."));
+    componentsContentLayout->addStretch(1);
+
+    m_tabs->addTab(componentsTab, QStringLiteral("Components"));
+
+    connect(&m_componentService, &ComponentService::stateChanged, this,
+            [this](ComponentKind kind) { updateComponent(kind); });
+    connect(&m_componentService, &ComponentService::completed, this,
+            [this](ComponentKind kind, bool success, const QString& message) {
+                updateComponent(kind);
+                if (!message.isEmpty()) {
+                    showComponentNotice(message, !success);
+                }
+            });
 
     // ---------------------------------------------------------------------
     // Logs tab: logging level plus a read-only view of the rotating logs.
@@ -464,6 +653,7 @@ void SettingsPage::populate(const Config& config)
     m_statusInterval->setValue(config.status.intervalSeconds);
     m_ytdlpPath->setText(config.media.ytdlpPath);
     m_ffmpegPath->setText(config.media.ffmpegPath);
+    m_webviewRuntimePath->setText(config.webview.runtimePath);
     m_defaultQuality->setText(config.playback.defaultQuality);
     m_staleUrlMinutes->setValue(config.playback.staleUrlMinutes);
     const int dvrIndex = m_dvrMode->findData(dvrModeToValue(config.dvr.mode));
@@ -490,6 +680,12 @@ void SettingsPage::populate(const Config& config)
 
     m_notice->clear();
     m_notice->setVisible(false);
+    if (m_componentsNotice) {
+        m_componentsNotice->clear();
+        m_componentsNotice->setVisible(false);
+    }
+    m_config = config;
+    refreshComponents();
 }
 
 Config SettingsPage::collect() const
@@ -506,6 +702,7 @@ Config SettingsPage::collect() const
     config.status.intervalSeconds = m_statusInterval->value();
     config.media.ytdlpPath = m_ytdlpPath->text();
     config.media.ffmpegPath = m_ffmpegPath->text();
+    config.webview.runtimePath = m_webviewRuntimePath->text();
     config.playback.defaultQuality = m_defaultQuality->text();
     config.playback.staleUrlMinutes = m_staleUrlMinutes->value();
     config.dvr.mode = dvrModeFromValue(m_dvrMode->currentData().toString());
@@ -520,11 +717,14 @@ Config SettingsPage::collect() const
 
 void SettingsPage::save()
 {
+    const Config config = collect();
     QString error;
-    if (!m_store.save(collect(), &error)) {
+    if (!m_store.save(config, &error)) {
         showNotice(QStringLiteral("Could not save settings: %1").arg(error), true);
         return;
     }
+    m_config = config;
+    refreshComponents();
     showNotice(QStringLiteral("Settings saved. Restart Stream Viewer to apply changes."), false);
 }
 
@@ -533,6 +733,134 @@ void SettingsPage::showNotice(const QString& message, bool error)
     m_notice->setText(message);
     m_notice->setStyleSheet(error ? QStringLiteral("color: #ff6b6b;") : QStringLiteral("color: #37d67a;"));
     m_notice->setVisible(!message.isEmpty());
+}
+
+void SettingsPage::showComponentNotice(const QString& message, bool error)
+{
+    if (!m_componentsNotice) {
+        return;
+    }
+    m_componentsNotice->setText(message);
+    m_componentsNotice->setStyleSheet(error ? QStringLiteral("color: #ff6b6b;")
+                                            : QStringLiteral("color: #37d67a;"));
+    m_componentsNotice->setVisible(!message.isEmpty());
+}
+
+void SettingsPage::refreshComponents()
+{
+    for (ComponentKind kind : {ComponentKind::YtDlp, ComponentKind::Ffmpeg, ComponentKind::WebView2}) {
+        updateComponent(kind);
+    }
+}
+
+void SettingsPage::updateComponent(ComponentKind kind)
+{
+    ComponentWidgets& widgets = m_componentWidgets[componentIndex(kind)];
+    if (!widgets.summary || !widgets.message || !widgets.progress) {
+        return;
+    }
+
+    const ComponentState state = m_componentService.state(kind);
+    const QString name = componentDisplayName(kind);
+    const QString overridePath = componentOverridePath(m_config, kind);
+    const bool hasOverride = !overridePath.isEmpty();
+    const bool busy = state.busy();
+
+    QString summary;
+    if (hasOverride) {
+        summary = QStringLiteral("Custom path: %1").arg(overridePath);
+        if (state.installed()) {
+            summary += QStringLiteral("  ·  app-managed %1 installed (ignored while the override is set)")
+                           .arg(state.installedVersion);
+        } else {
+            summary += QStringLiteral("  ·  overrides the app-managed %1").arg(name);
+        }
+    } else if (state.installed()) {
+        summary = QStringLiteral("Installed version: %1").arg(state.installedVersion);
+    } else if (kind == ComponentKind::WebView2) {
+        summary = QStringLiteral("Not installed — chat tiles are disabled.");
+    } else {
+        summary = QStringLiteral("Not installed.");
+    }
+    widgets.summary->setText(summary);
+
+    QString message = state.message;
+    if (state.phase == ComponentInstallPhase::Downloading) {
+        const QString received = formatFileSize(state.received);
+        if (state.total > 0) {
+            message = QStringLiteral("Downloading %1 — %2 of %3")
+                          .arg(name, received, formatFileSize(state.total));
+        } else {
+            message = QStringLiteral("Downloading %1 — %2").arg(name, received);
+        }
+    }
+    widgets.message->setText(message);
+    const char* color = "#8f96a3";
+    if (state.phase == ComponentInstallPhase::Failed) {
+        color = "#ff6b6b";
+    } else if (state.phase == ComponentInstallPhase::Ready) {
+        color = "#37d67a";
+    }
+    widgets.message->setStyleSheet(QStringLiteral("color: %1;").arg(QString::fromLatin1(color)));
+
+    widgets.progress->setVisible(busy);
+    if (busy) {
+        if (state.phase == ComponentInstallPhase::Downloading && state.total > 0) {
+            widgets.progress->setRange(0, 1000);
+            const qint64 clamped = qBound<qint64>(0, state.received, state.total);
+            widgets.progress->setValue(static_cast<int>(clamped * 1000 / state.total));
+            widgets.progress->setFormat(QStringLiteral("%p%"));
+        } else {
+            widgets.progress->setRange(0, 0);
+            widgets.progress->setFormat(QString());
+        }
+    }
+
+    widgets.install->setEnabled(!busy && !hasOverride && !state.installed());
+    widgets.check->setEnabled(!busy && !hasOverride);
+    widgets.cancel->setEnabled(busy);
+    widgets.remove->setEnabled(!busy && state.installed());
+
+    const QString overrideTip = QStringLiteral(
+        "A custom path override is configured in General. Clear it and restart Stream Viewer "
+        "to manage the app-managed %1 copy.").arg(name);
+    widgets.install->setToolTip(
+        hasOverride
+            ? overrideTip
+            : (state.installed()
+                   ? QStringLiteral("%1 is already installed. Use Check for updates for a newer release.")
+                         .arg(name)
+                   : QStringLiteral("Download and install the latest %1 from its official upstream release.")
+                         .arg(name)));
+    widgets.check->setToolTip(
+        hasOverride
+            ? overrideTip
+            : QStringLiteral("Check the official %1 release for a newer version. Updates are only "
+                             "checked when you ask.")
+                  .arg(name));
+}
+
+void SettingsPage::removeComponent(ComponentKind kind)
+{
+    const QString name = componentDisplayName(kind);
+    if (kind == ComponentKind::WebView2) {
+        const int chatTiles = m_chatTileCount ? m_chatTileCount() : 0;
+        if (chatTiles > 0) {
+            showComponentNotice(
+                QStringLiteral("Close all open chat tiles (%1) before removing the WebView2 runtime.")
+                    .arg(chatTiles),
+                true);
+            return;
+        }
+        if (m_releaseChatResources) {
+            m_releaseChatResources();
+        }
+    }
+
+    QString error;
+    if (!m_componentService.remove(kind, &error)) {
+        showComponentNotice(QStringLiteral("Could not remove %1: %2").arg(name, error), true);
+    }
 }
 
 void SettingsPage::rebuildLogFileList()

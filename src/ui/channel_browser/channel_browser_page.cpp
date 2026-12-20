@@ -228,6 +228,26 @@ void ChannelBrowserPage::hideEvent(QHideEvent* event)
     QWidget::hideEvent(event);
 }
 
+void ChannelBrowserPage::setChatAvailable(bool available)
+{
+    m_chatAvailable = available;
+    if (!m_newChatButton) {
+        return;
+    }
+    m_newChatButton->setEnabled(available);
+    if (available) {
+        m_newChatButton->setToolTip(
+            QStringLiteral("Create a new chat tile. Drag onto a pane to split it there."));
+        m_newChatButton->setAccessibleDescription(QStringLiteral(
+            "Press to create a new chat tile, or drag onto a player pane to split it on that side."));
+    } else {
+        m_newChatButton->setToolTip(QStringLiteral(
+            "Chat is disabled until the WebView2 runtime is installed in Settings > Components."));
+        m_newChatButton->setAccessibleDescription(QStringLiteral(
+            "New chat is disabled until the WebView2 runtime is installed in Settings > Components."));
+    }
+}
+
 void ChannelBrowserPage::setChannels(const QList<Channel>& sortedChannels)
 {
     bool sameOrder = m_channels.size() == sortedChannels.size();

@@ -9,6 +9,8 @@
 #include <QSet>
 #include <QString>
 
+#include <functional>
+
 class ProcessRunner;
 class PlatformRegistry;
 class QNetworkAccessManager;
@@ -41,6 +43,9 @@ class PreviewService : public QObject
 public:
     PreviewService(ProcessRunner& runner, const PlatformRegistry& registry, QNetworkAccessManager& network,
                    QString ytdlpPath, QString ffmpegPath, QString cookiesFile, QObject* parent = nullptr);
+    PreviewService(ProcessRunner& runner, const PlatformRegistry& registry, QNetworkAccessManager& network,
+                   std::function<QString()> ytdlpPathProvider, std::function<QString()> ffmpegPathProvider,
+                   QString cookiesFile, QObject* parent = nullptr);
     ~PreviewService() override;
 
     void setChannels(const QList<Channel>& channels);
@@ -101,8 +106,8 @@ private:
     ProcessRunner& m_runner;
     const PlatformRegistry& m_registry;
     QNetworkAccessManager& m_network;
-    QString m_ytdlpPath;
-    QString m_ffmpegPath;
+    std::function<QString()> m_ytdlpPath;
+    std::function<QString()> m_ffmpegPath;
     QString m_cookiesFile;
     QHash<qint64, Entry> m_entries;
     bool m_active = false;

@@ -14,11 +14,12 @@
 
 #include <utility>
 
-MultiViewPage::MultiViewPage(PlayerManager& manager, const PlatformRegistry& registry, QWidget* parent)
+MultiViewPage::MultiViewPage(PlayerManager& manager, const PlatformRegistry& registry,
+                             std::function<QString()> webViewRuntimePathProvider, QWidget* parent)
     : QWidget(parent)
     , m_manager(manager)
     , m_registry(registry)
-    , m_chatRuntime(std::make_unique<WebView2Runtime>())
+    , m_chatRuntime(std::make_unique<WebView2Runtime>(std::move(webViewRuntimePathProvider)))
     , m_chatPool(std::make_unique<ChatWebViewPool>(*m_chatRuntime, registry))
 {
     auto* layout = new QVBoxLayout(this);
@@ -73,6 +74,34 @@ MultiViewPage::~MultiViewPage()
     closeAll();
 }
 
+bool MultiViewPage::isChatAvailable() const
+{
+    return !m_closing && m_chatRuntime && m_chatRuntime->isAvailable();
+}
+
+int MultiViewPage::chatTileCount() const
+{
+    int count = 0;
+    for (Pane* pane : m_panes) {
+        if (dynamic_cast<ChatTile*>(pane)) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+void MultiViewPage::releaseChatResources()
+{
+    if (m_closing || chatTileCount() > 0) {
+        return;
+    }
+    if (m_chatPool) {
+        m_chatPool->releaseAll();
+    } else if (m_chatRuntime) {
+        m_chatRuntime->releaseEnvironment();
+    }
+}
+
 QString MultiViewPage::openChannel(const Channel& channel)
 {
     const OpenSessionResult result = m_manager.openChannel(channel);
@@ -109,7 +138,7 @@ QString MultiViewPage::openChannelAt(const Channel& channel, const QString& targ
 
 QString MultiViewPage::createChatTile()
 {
-    if (m_closing || !m_layout) {
+    if (m_closing || !m_layout || !isChatAvailable()) {
         return {};
     }
 
@@ -130,7 +159,7 @@ QString MultiViewPage::createChatTile()
 
 QString MultiViewPage::createChatTileAt(const QString& targetPaneId, LayoutTree::Side side)
 {
-    if (m_closing || !m_layout || !m_layout->canInsertAt(targetPaneId)) {
+    if (m_closing || !m_layout || !isChatAvailable() || !m_layout->canInsertAt(targetPaneId)) {
         return {};
     }
 

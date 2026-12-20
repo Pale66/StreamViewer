@@ -6,6 +6,7 @@
 #include "core/player/player_manager.h"
 #include "database/settings_store.h"
 #include "services/avatar_service.h"
+#include "services/component_service.h"
 #include "services/preview_service.h"
 #include "services/status_service.h"
 #include "ui/channel_browser/channel_browser_page.h"
@@ -27,6 +28,8 @@
 #include <QVBoxLayout>
 #include <QVariantAnimation>
 
+#include <utility>
+
 namespace {
 
 constexpr int kSidebarAnimationMs = 200;
@@ -46,7 +49,9 @@ QPushButton* createNavigationButton(const QString& text, QWidget* parent)
 
 MainWindow::MainWindow(const Config& config, SettingsStore& settingsStore, const PlatformRegistry& registry,
                        ChannelCatalog& catalog, PlayerManager& playerManager, StatusService& statusService,
-                       AvatarService& avatarService, PreviewService& previewService, QWidget* parent)
+                       AvatarService& avatarService, PreviewService& previewService,
+                       ComponentService& componentService,
+                       std::function<QString()> webViewRuntimePathProvider, QWidget* parent)
     : QMainWindow(parent)
     , m_registry(registry)
     , m_catalog(catalog)
@@ -55,10 +60,13 @@ MainWindow::MainWindow(const Config& config, SettingsStore& settingsStore, const
     , m_statusService(statusService)
     , m_avatarService(avatarService)
     , m_previewService(previewService)
+    , m_componentService(componentService)
+    , m_webViewRuntimePathProvider(std::move(webViewRuntimePathProvider))
 {
     m_statusIntervalSeconds = config.status.intervalSeconds;
     buildUi(config);
     wireServices();
+    refreshChatAvailability();
     refreshChannels();
 }
 
@@ -95,8 +103,16 @@ void MainWindow::buildUi(const Config& config)
     m_stack = new QStackedWidget(central);
     m_browser = new ChannelBrowserPage(m_registry, m_catalog, config.ui.columns,
                                        ChannelBrowserPage::Mode::FullPage, m_stack);
-    m_multiView = new MultiViewPage(m_playerManager, m_registry, m_stack);
-    m_settingsPage = new SettingsPage(m_settingsStore, config, m_stack);
+    m_multiView = new MultiViewPage(m_playerManager, m_registry, m_webViewRuntimePathProvider, m_stack);
+    m_settingsPage = new SettingsPage(
+        m_settingsStore, config, m_componentService,
+        [this]() { return m_multiView ? m_multiView->chatTileCount() : 0; },
+        [this]() {
+            if (m_multiView) {
+                m_multiView->releaseChatResources();
+            }
+        },
+        m_stack);
     m_stack->addWidget(m_browser);
     m_stack->addWidget(m_multiView);
     m_stack->addWidget(m_settingsPage);
@@ -162,7 +178,9 @@ void MainWindow::buildUi(const Config& config)
     }
     connect(m_sidebar, &ChannelBrowserPage::expandRequested, this, &MainWindow::showFullBrowser);
     connect(m_sidebar, &ChannelBrowserPage::newChatRequested, this, [this]() {
-        m_multiView->createChatTile();
+        if (m_multiView->createChatTile().isEmpty()) {
+            return;
+        }
         if (m_stack->currentWidget() != m_multiView) {
             showPlayerPage();
         }
@@ -216,6 +234,13 @@ void MainWindow::wireServices()
     });
     connect(m_settingsPage, &SettingsPage::refreshAvatarsRequested, this,
             [this]() { m_avatarService.refreshAll(); });
+
+    connect(&m_componentService, &ComponentService::stateChanged, this,
+            [this](ComponentKind kind) {
+                if (kind == ComponentKind::WebView2) {
+                    refreshChatAvailability();
+                }
+            });
 
     connect(&m_playerManager, &PlayerManager::sessionError, this,
             [this](const QString&, const QString& message) {
@@ -410,6 +435,14 @@ void MainWindow::updatePreviewActivity()
     const bool onPlayerWithSidebar =
         m_stack->currentWidget() == m_multiView && !m_sidebar->isHidden();
     m_previewService.setActive(onFullBrowser || onPlayerWithSidebar);
+}
+
+void MainWindow::refreshChatAvailability()
+{
+    const bool available = m_multiView && m_multiView->isChatAvailable();
+    if (m_sidebar) {
+        m_sidebar->setChatAvailable(available);
+    }
 }
 
 void MainWindow::openChannel(qint64 channelId, bool switchToMultiView)

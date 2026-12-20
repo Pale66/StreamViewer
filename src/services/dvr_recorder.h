@@ -4,6 +4,8 @@
 
 #include <QSet>
 
+#include <functional>
+
 class ProcessRunner;
 class QTimer;
 
@@ -18,6 +20,8 @@ class DvrRecorder final : public IDvrRecorder
 public:
     DvrRecorder(ProcessRunner& runner, QString ffmpegPath, QString cookiesFile = QString(),
                 QObject* parent = nullptr);
+    DvrRecorder(ProcessRunner& runner, std::function<QString()> ffmpegPathProvider,
+                QString cookiesFile = QString(), QObject* parent = nullptr);
     ~DvrRecorder() override;
 
     void start(const QString& directory, const QList<MediaInput>& inputs) override;
@@ -32,7 +36,7 @@ private:
     void armWatchdog(int milliseconds);
 
     ProcessRunner& m_runner;
-    QString m_ffmpegPath;
+    std::function<QString()> m_ffmpegPath;
     QString m_cookiesFile;
     QString m_directory;
     QString m_sourcePlaylist;
@@ -50,11 +54,13 @@ class DvrRecorderFactory final : public IDvrRecorderFactory
 {
 public:
     DvrRecorderFactory(ProcessRunner& runner, QString ffmpegPath, QString cookiesFile = QString());
+    DvrRecorderFactory(ProcessRunner& runner, std::function<QString()> ffmpegPathProvider,
+                       QString cookiesFile = QString());
 
     IDvrRecorder* create(QObject* parent) override;
 
 private:
     ProcessRunner& m_runner;
-    QString m_ffmpegPath;
+    std::function<QString()> m_ffmpegPath;
     QString m_cookiesFile;
 };

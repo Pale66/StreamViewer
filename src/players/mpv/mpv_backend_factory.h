@@ -4,16 +4,19 @@
 
 #include <QString>
 
+#include <functional>
+
 class MpvBackend;
 
 class MpvBackendFactory final : public IPlayerBackendFactory
 {
 public:
     MpvBackendFactory(QString ytdlpPath, QString cookiesFile);
+    MpvBackendFactory(std::function<QString()> ytdlpPathProvider, QString cookiesFile);
 
     IPlayerBackend* create(QObject* parent) override;
 
 private:
-    QString m_ytdlpPath;
+    std::function<QString()> m_ytdlpPath;
     QString m_cookiesFile;
 };

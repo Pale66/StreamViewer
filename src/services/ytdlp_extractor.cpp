@@ -7,6 +7,7 @@
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QLoggingCategory>
+#include <QTimer>
 #include <QtConcurrent>
 
 #include <utility>
@@ -42,10 +43,18 @@ QString failureMessage(const ProcessResult& result)
 
 YtdlpExtractor::YtdlpExtractor(ProcessRunner& runner, const PlatformRegistry& registry, QString ytdlpPath,
                                QString cookiesFile, QObject* parent)
+    : YtdlpExtractor(runner, registry, [path = std::move(ytdlpPath)]() { return path; },
+                     std::move(cookiesFile), parent)
+{
+}
+
+YtdlpExtractor::YtdlpExtractor(ProcessRunner& runner, const PlatformRegistry& registry,
+                               std::function<QString()> ytdlpPathProvider, QString cookiesFile,
+                               QObject* parent)
     : IStreamExtractor(parent)
     , m_runner(runner)
     , m_registry(registry)
-    , m_ytdlpPath(std::move(ytdlpPath))
+    , m_ytdlpPath(std::move(ytdlpPathProvider))
     , m_cookiesFile(std::move(cookiesFile))
 {
     connect(&m_runner, &ProcessRunner::finished, this,
@@ -67,6 +76,20 @@ void YtdlpExtractor::extract(const Channel& channel, const QString& qualityId, c
     // that is currently running.
     request.targetUrl = channel.probeUrl.isEmpty() ? channel.canonicalUrl : channel.probeUrl;
 
+    const QString ytdlpPath = m_ytdlpPath ? m_ytdlpPath().trimmed() : QString();
+    if (ytdlpPath.isEmpty() || !QFileInfo::exists(ytdlpPath)) {
+        const QString message = ytdlpPath.isEmpty()
+            ? QStringLiteral("yt-dlp is not installed yet. Open Settings > Components to install it.")
+            : QStringLiteral("yt-dlp was not found at %1. Open Settings > Components or fix the "
+                             "media/ytdlp_path override.").arg(ytdlpPath);
+        qWarning("Stream extraction for %s failed: %s", qPrintable(channel.canonicalUrl),
+                 qPrintable(message));
+        QTimer::singleShot(0, this, [this, requestId, channel, message]() {
+            emit failed(requestId, channel, message);
+        });
+        return;
+    }
+
     QStringList arguments;
     arguments << QStringLiteral("--no-config") << QStringLiteral("--no-warnings")
               << QStringLiteral("--no-playlist") << QStringLiteral("--no-progress")
@@ -84,7 +107,7 @@ void YtdlpExtractor::extract(const Channel& channel, const QString& qualityId, c
            qPrintable(qualityId),
            preferPagePlayback ? "yes" : "no");
 
-    request.jobId = m_runner.run(m_ytdlpPath, arguments, 90000);
+    request.jobId = m_runner.run(ytdlpPath, arguments, 90000);
     m_requests.insert(requestId, request);
     m_jobRequests.insert(request.jobId, requestId);
 }

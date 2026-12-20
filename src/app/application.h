@@ -10,6 +10,7 @@
 #include "database/settings_store.h"
 #include "players/mpv/mpv_backend_factory.h"
 #include "services/avatar_service.h"
+#include "services/component_service.h"
 #include "services/dvr_recorder.h"
 #include "services/preview_service.h"
 #include "services/process_runner.h"
@@ -43,12 +44,13 @@ private:
     SettingsStore m_settingsStore;
     ChannelStore m_channelStore;
     ChannelCatalog m_catalog;
-    MpvBackendFactory m_backendFactory;
     ProcessRunner m_processRunner;
+    QNetworkAccessManager m_network;
+    ComponentService m_componentService;
+    MpvBackendFactory m_backendFactory;
     DvrRecorderFactory m_dvrRecorderFactory;
     YtdlpExtractor m_extractor;
     PlayerManager m_playerManager;
-    QNetworkAccessManager m_network;
     StatusService m_statusService;
     AvatarStore m_avatarStore;
     AvatarService m_avatarService;

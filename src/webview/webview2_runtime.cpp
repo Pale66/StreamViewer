@@ -22,26 +22,24 @@
 #include <cmath>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 using Microsoft::WRL::ComPtr;
 
 namespace {
 
-QString resolveRuntimeFolder()
+QString resolveRuntimeFolder(const std::function<QString()>& provider)
 {
-    const QString packaged = QDir(QCoreApplication::applicationDirPath())
-                                 .filePath(QStringLiteral("WebView2Runtime"));
-    if (QFileInfo::exists(packaged + QStringLiteral("/msedgewebview2.exe"))) {
-        return packaged;
+    if (!provider) {
+        return {};
     }
-#ifdef STREAMVIEWER_WEBVIEW2_DEV_RUNTIME_DIR
-    const QString dev = QString::fromUtf8(STREAMVIEWER_WEBVIEW2_DEV_RUNTIME_DIR);
-    if (QFileInfo::exists(dev + QStringLiteral("/msedgewebview2.exe"))) {
-        return dev;
+    const QString folder = provider().trimmed();
+    if (folder.isEmpty()) {
+        return {};
     }
-#endif
-    return {};
+    const QString executable = QDir(folder).filePath(QStringLiteral("msedgewebview2.exe"));
+    return QFileInfo::exists(executable) ? QDir::cleanPath(folder) : QString();
 }
 
 QUrl urlFromCoString(LPWSTR raw)
@@ -99,6 +97,7 @@ void waitForProcesses(const std::set<unsigned long>& processIds)
 struct WebView2Runtime::Impl
 {
     WebView2Runtime* q = nullptr;
+    std::function<QString()> runtimeFolderProvider;
     QString runtimeFolder;
     QString profileDir;
     ComPtr<ICoreWebView2Environment> environment;
@@ -213,17 +212,25 @@ struct WebView2View::Impl
     }
 };
 
-WebView2Runtime::WebView2Runtime(QObject* parent)
+WebView2Runtime::WebView2Runtime(std::function<QString()> runtimeFolderProvider, QObject* parent)
     : QObject(parent)
     , m_impl(std::make_unique<Impl>())
 {
     m_impl->q = this;
-    m_impl->runtimeFolder = resolveRuntimeFolder();
+    m_impl->runtimeFolderProvider = std::move(runtimeFolderProvider);
 }
 
 WebView2Runtime::~WebView2Runtime()
 {
     shutdown();
+}
+
+bool WebView2Runtime::isAvailable() const
+{
+    if (!m_impl || m_impl->shutdown) {
+        return false;
+    }
+    return !resolveRuntimeFolder(m_impl->runtimeFolderProvider).isEmpty();
 }
 
 bool WebView2Runtime::isFailed() const
@@ -243,11 +250,13 @@ void WebView2Runtime::startEnvironment()
     }
     m_impl->environmentRequested = true;
 
-    if (m_impl->runtimeFolder.isEmpty()
-        || !QFileInfo::exists(m_impl->runtimeFolder + QStringLiteral("/msedgewebview2.exe"))) {
-        m_impl->fail(QStringLiteral("The bundled WebView2 runtime was not found."));
+    const QString runtimeFolder = resolveRuntimeFolder(m_impl->runtimeFolderProvider);
+    if (runtimeFolder.isEmpty()) {
+        m_impl->fail(QStringLiteral(
+            "The WebView2 runtime is not installed. Open Settings > Components to install it."));
         return;
     }
+    m_impl->runtimeFolder = runtimeFolder;
 
     if (m_impl->profileDir.isEmpty()) {
         const QString base = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
@@ -292,7 +301,7 @@ void WebView2Runtime::startEnvironment()
     const HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(
         runtimeWide.c_str(), profileWide.c_str(), nullptr, handler.Get());
     if (FAILED(hr)) {
-        m_impl->fail(hresultError(QStringLiteral("Could not start the bundled WebView2 runtime"), hr));
+        m_impl->fail(hresultError(QStringLiteral("Could not start the WebView2 runtime"), hr));
     }
 }
 
@@ -325,6 +334,10 @@ void WebView2Runtime::releaseEnvironment()
     m_impl->environmentReady = false;
     waitForProcesses(m_impl->browserProcessIds);
     m_impl->browserProcessIds.clear();
+    // A later chat tile may resolve a newly installed or reinstalled runtime.
+    m_impl->runtimeFolder.clear();
+    m_impl->failed = false;
+    m_impl->error.clear();
 }
 
 void WebView2Runtime::shutdown()

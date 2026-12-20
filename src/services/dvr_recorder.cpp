@@ -37,9 +37,15 @@ QString resultDetail(const ProcessResult& result)
 } // namespace
 
 DvrRecorder::DvrRecorder(ProcessRunner& runner, QString ffmpegPath, QString cookiesFile, QObject* parent)
+    : DvrRecorder(runner, [path = std::move(ffmpegPath)]() { return path; }, std::move(cookiesFile), parent)
+{
+}
+
+DvrRecorder::DvrRecorder(ProcessRunner& runner, std::function<QString()> ffmpegPathProvider,
+                         QString cookiesFile, QObject* parent)
     : IDvrRecorder(parent)
     , m_runner(runner)
-    , m_ffmpegPath(std::move(ffmpegPath))
+    , m_ffmpegPath(std::move(ffmpegPathProvider))
     , m_cookiesFile(std::move(cookiesFile))
 {
     m_pollTimer = new QTimer(this);
@@ -78,6 +84,18 @@ void DvrRecorder::start(const QString& directory, const QList<MediaInput>& input
         QTimer::singleShot(0, this, [this]() { fail(QStringLiteral("No media formats are available for recording.")); });
         return;
     }
+
+    const QString ffmpegPath = m_ffmpegPath ? m_ffmpegPath().trimmed() : QString();
+    if (ffmpegPath.isEmpty() || !QFileInfo::exists(ffmpegPath)) {
+        const QString message = ffmpegPath.isEmpty()
+            ? QStringLiteral("DVR is unavailable: FFmpeg is not installed yet. Open Settings > Components "
+                             "to install it.")
+            : QStringLiteral("DVR is unavailable: FFmpeg was not found at %1. Open Settings > Components "
+                             "or fix the media/ffmpeg_path override.").arg(ffmpegPath);
+        QTimer::singleShot(0, this, [this, message]() { fail(message); });
+        return;
+    }
+
     if (!QDir().mkpath(directory)) {
         QTimer::singleShot(0, this, [this]() {
             fail(QStringLiteral("Could not create the DVR folder: %1").arg(m_directory));
@@ -86,7 +104,7 @@ void DvrRecorder::start(const QString& directory, const QList<MediaInput>& input
     }
 
     const QStringList arguments = buildDvrRecorderArguments(inputs, directory, m_cookiesFile);
-    m_jobId = m_runner.run(m_ffmpegPath, arguments, 0);
+    m_jobId = m_runner.run(ffmpegPath, arguments, 0);
     m_pollTimer->start();
     armWatchdog(kStartupTimeoutMs);
     pollSourcePlaylist();
@@ -236,8 +254,15 @@ void DvrRecorder::armWatchdog(int milliseconds)
 }
 
 DvrRecorderFactory::DvrRecorderFactory(ProcessRunner& runner, QString ffmpegPath, QString cookiesFile)
+    : DvrRecorderFactory(runner, [path = std::move(ffmpegPath)]() { return path; }, std::move(cookiesFile))
+{
+}
+
+DvrRecorderFactory::DvrRecorderFactory(ProcessRunner& runner,
+                                       std::function<QString()> ffmpegPathProvider,
+                                       QString cookiesFile)
     : m_runner(runner)
-    , m_ffmpegPath(std::move(ffmpegPath))
+    , m_ffmpegPath(std::move(ffmpegPathProvider))
     , m_cookiesFile(std::move(cookiesFile))
 {
 }

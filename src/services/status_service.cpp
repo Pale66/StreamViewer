@@ -69,11 +69,20 @@ StatusProbeResult parseStatusProbeOutput(const QString& output)
 StatusService::StatusService(ProcessRunner& runner, const PlatformRegistry& registry,
                              QNetworkAccessManager& network, QString ytdlpPath, QString cookiesFile,
                              QObject* parent)
+    : StatusService(runner, registry, network,
+                    [path = std::move(ytdlpPath)]() { return path; }, std::move(cookiesFile), parent)
+{
+}
+
+StatusService::StatusService(ProcessRunner& runner, const PlatformRegistry& registry,
+                             QNetworkAccessManager& network,
+                             std::function<QString()> ytdlpPathProvider, QString cookiesFile,
+                             QObject* parent)
     : QObject(parent)
     , m_runner(runner)
     , m_registry(registry)
     , m_network(network)
-    , m_ytdlpPath(std::move(ytdlpPath))
+    , m_ytdlpPath(std::move(ytdlpPathProvider))
     , m_cookiesFile(std::move(cookiesFile))
 {
     m_timer = new QTimer(this);
@@ -295,6 +304,19 @@ void StatusService::startYtDlpProbe(Entry& entry)
         return;
     }
 
+    const QString ytdlpPath = m_ytdlpPath ? m_ytdlpPath().trimmed() : QString();
+    if (ytdlpPath.isEmpty() || !QFileInfo::exists(ytdlpPath)) {
+        entry.inFlight = false;
+        entry.nextDue = QDateTime::currentDateTimeUtc().addSecs(m_intervalSeconds);
+        const QString message = ytdlpPath.isEmpty()
+            ? QStringLiteral("yt-dlp is not installed yet. Open Settings > Components to install it.")
+            : QStringLiteral("yt-dlp was not found at %1.").arg(ytdlpPath);
+        qWarning("Status probe for channel %lld failed: %s",
+                 static_cast<long long>(entry.channelId), qPrintable(message));
+        emit probeFailed(entry.channelId, message);
+        return;
+    }
+
     QStringList arguments;
     arguments << QStringLiteral("--no-config") << QStringLiteral("--no-warnings")
               << QStringLiteral("--no-playlist") << QStringLiteral("--simulate")
@@ -306,7 +328,7 @@ void StatusService::startYtDlpProbe(Entry& entry)
     }
     arguments << entry.probeUrl;
 
-    entry.jobId = m_runner.run(m_ytdlpPath, arguments, 45000);
+    entry.jobId = m_runner.run(ytdlpPath, arguments, 45000);
 }
 
 void StatusService::onFinished(const QString& jobId, const ProcessResult& result)

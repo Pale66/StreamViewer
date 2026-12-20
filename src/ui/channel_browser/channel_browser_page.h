@@ -37,6 +37,9 @@ public:
                        Mode mode = Mode::FullPage, QWidget* parent = nullptr);
 
     void setChannels(const QList<Channel>& sortedChannels);
+    // Enables or disables the sidebar New chat button depending on whether
+    // the WebView2 runtime is available.
+    void setChatAvailable(bool available);
     void setPreview(qint64 channelId, const QImage& image);
     void setPreviewUnavailable(qint64 channelId);
     void setAvatar(qint64 channelId, const QImage& image);
@@ -74,6 +77,7 @@ private:
     int m_columns = 2;
     Mode m_mode = Mode::FullPage;
     bool m_compact = false;
+    bool m_chatAvailable = true;
 
     QVBoxLayout* m_rootLayout = nullptr;
     QWidget* m_addRow = nullptr;

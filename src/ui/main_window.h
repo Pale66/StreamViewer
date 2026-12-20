@@ -3,9 +3,12 @@
 #include <QMainWindow>
 #include <QString>
 
+#include <functional>
+
 class ChannelCatalog;
 class AvatarService;
 class ChannelBrowserPage;
+class ComponentService;
 class Config;
 class MultiViewPage;
 class PlayerManager;
@@ -28,7 +31,9 @@ class MainWindow final : public QMainWindow
 public:
     MainWindow(const Config& config, SettingsStore& settingsStore, const PlatformRegistry& registry,
                ChannelCatalog& catalog, PlayerManager& playerManager, StatusService& statusService,
-               AvatarService& avatarService, PreviewService& previewService, QWidget* parent = nullptr);
+               AvatarService& avatarService, PreviewService& previewService,
+               ComponentService& componentService,
+               std::function<QString()> webViewRuntimePathProvider, QWidget* parent = nullptr);
 
     // Destroys the render surfaces before player backends are released.
     void prepareShutdown();
@@ -51,6 +56,7 @@ private:
     void applySidebarSplitterWidth(int width);
     void finishSidebarAnimation();
     void updatePreviewActivity();
+    void refreshChatAvailability();
     void openChannel(qint64 channelId, bool switchToMultiView);
     void removeChannel(qint64 channelId);
     void setFullScreenMode(bool fullscreen);
@@ -62,6 +68,8 @@ private:
     StatusService& m_statusService;
     AvatarService& m_avatarService;
     PreviewService& m_previewService;
+    ComponentService& m_componentService;
+    std::function<QString()> m_webViewRuntimePathProvider;
 
     QStackedWidget* m_stack = nullptr;
     QSplitter* m_contentSplitter = nullptr;

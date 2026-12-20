@@ -1,5 +1,6 @@
 #include "app/application.h"
 
+#include "app/config.h"
 #include "ui/main_window.h"
 
 #include <QDebug>
@@ -13,18 +14,22 @@ Application::Application(Config config, Database database, QObject* parent)
     , m_settingsStore(m_database)
     , m_channelStore(m_database)
     , m_catalog(m_channelStore)
-    , m_backendFactory(m_config.ytdlpPath(), m_config.network.cookiesFile)
     , m_processRunner()
-    , m_dvrRecorderFactory(m_processRunner, m_config.ffmpegPath(), m_config.network.cookiesFile)
-    , m_extractor(m_processRunner, m_registry, m_config.ytdlpPath(), m_config.network.cookiesFile)
-    , m_playerManager(m_backendFactory, m_extractor, m_config, &m_dvrRecorderFactory)
     , m_network()
-    , m_statusService(m_processRunner, m_registry, m_network, m_config.ytdlpPath(),
-                      m_config.network.cookiesFile)
+    , m_componentService(Config::componentsRoot(), m_network, m_processRunner)
+    , m_backendFactory([this]() { return m_config.ytdlpPath(); }, m_config.network.cookiesFile)
+    , m_dvrRecorderFactory(m_processRunner, [this]() { return m_config.ffmpegPath(); },
+                            m_config.network.cookiesFile)
+    , m_extractor(m_processRunner, m_registry, [this]() { return m_config.ytdlpPath(); },
+                  m_config.network.cookiesFile)
+    , m_playerManager(m_backendFactory, m_extractor, m_config, &m_dvrRecorderFactory)
+    , m_statusService(m_processRunner, m_registry, m_network,
+                      [this]() { return m_config.ytdlpPath(); }, m_config.network.cookiesFile)
     , m_avatarStore(m_database)
     , m_avatarService(m_avatarStore, m_registry, m_network, m_config.avatars.refreshHours)
-    , m_previewService(m_processRunner, m_registry, m_network, m_config.ytdlpPath(), m_config.ffmpegPath(),
-                       m_config.network.cookiesFile)
+    , m_previewService(m_processRunner, m_registry, m_network,
+                       [this]() { return m_config.ytdlpPath(); },
+                       [this]() { return m_config.ffmpegPath(); }, m_config.network.cookiesFile)
 {
 }
 
@@ -69,8 +74,27 @@ bool Application::initialize(QString* error)
     m_previewService.setPlatformEnabled(QStringLiteral("kick"), m_config.preview.kickEnabled);
     m_previewService.setPlatformEnabled(QStringLiteral("youtube"), m_config.preview.youtubeEnabled);
 
-    m_window = std::make_unique<MainWindow>(m_config, m_settingsStore, m_registry, m_catalog, m_playerManager,
-                                            m_statusService, m_avatarService, m_previewService);
+    m_window = std::make_unique<MainWindow>(
+        m_config, m_settingsStore, m_registry, m_catalog, m_playerManager, m_statusService,
+        m_avatarService, m_previewService, m_componentService,
+        [this]() { return m_config.webviewRuntimePath(); });
+
+    connect(&m_componentService, &ComponentService::completed, this,
+            [this](ComponentKind kind, bool success, const QString&) {
+                if (success && kind == ComponentKind::YtDlp) {
+                    m_statusService.recheckAll();
+                }
+            });
+
+    // Startup provisioning is background work: missing yt-dlp and FFmpeg are
+    // downloaded unless the user configured an explicit path override. WebView2
+    // is installed only by an explicit action in Settings.
+    if (!m_config.hasYtdlpOverride()) {
+        m_componentService.install(ComponentKind::YtDlp);
+    }
+    if (!m_config.hasFfmpegOverride()) {
+        m_componentService.install(ComponentKind::Ffmpeg);
+    }
 
     m_statusService.setChannels(m_catalog.channels(), m_config.status.intervalSeconds);
     m_statusService.recheckAll();
@@ -98,6 +122,7 @@ void Application::shutdown()
     qInfo("Shutting down Stream Viewer.");
     m_previewService.setActive(false);
     m_statusService.stop();
+    m_componentService.shutdown();
     m_processRunner.cancelAll();
 
     if (m_window) {

@@ -5,12 +5,19 @@
 #include <utility>
 
 MpvBackendFactory::MpvBackendFactory(QString ytdlpPath, QString cookiesFile)
-    : m_ytdlpPath(std::move(ytdlpPath))
+    : MpvBackendFactory([path = std::move(ytdlpPath)]() { return path; }, std::move(cookiesFile))
+{
+}
+
+MpvBackendFactory::MpvBackendFactory(std::function<QString()> ytdlpPathProvider,
+                                     QString cookiesFile)
+    : m_ytdlpPath(std::move(ytdlpPathProvider))
     , m_cookiesFile(std::move(cookiesFile))
 {
 }
 
 IPlayerBackend* MpvBackendFactory::create(QObject* parent)
 {
-    return new MpvBackend(m_ytdlpPath, m_cookiesFile, parent);
+    const QString ytdlpPath = m_ytdlpPath ? m_ytdlpPath().trimmed() : QString();
+    return new MpvBackend(ytdlpPath, m_cookiesFile, parent);
 }

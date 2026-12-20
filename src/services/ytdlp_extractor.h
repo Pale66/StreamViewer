@@ -5,6 +5,8 @@
 #include <QHash>
 #include <QString>
 
+#include <functional>
+
 class ProcessRunner;
 class PlatformRegistry;
 struct ProcessResult;
@@ -16,6 +18,9 @@ class YtdlpExtractor final : public IStreamExtractor
 
 public:
     YtdlpExtractor(ProcessRunner& runner, const PlatformRegistry& registry, QString ytdlpPath, QString cookiesFile,
+                   QObject* parent = nullptr);
+    YtdlpExtractor(ProcessRunner& runner, const PlatformRegistry& registry,
+                   std::function<QString()> ytdlpPathProvider, QString cookiesFile,
                    QObject* parent = nullptr);
 
     void extract(const Channel& channel, const QString& qualityId, const QString& requestId) override;
@@ -35,7 +40,7 @@ private:
 
     ProcessRunner& m_runner;
     const PlatformRegistry& m_registry;
-    QString m_ytdlpPath;
+    std::function<QString()> m_ytdlpPath;
     QString m_cookiesFile;
     QHash<QString, Request> m_requests; // by request id
     QHash<QString, QString> m_jobRequests; // job id -> request id

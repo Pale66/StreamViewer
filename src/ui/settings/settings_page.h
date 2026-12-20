@@ -2,16 +2,22 @@
 
 #include "app/config.h"
 #include "app/log_reader.h"
+#include "services/components.h"
 
 #include <QDateTime>
 #include <QWidget>
 
+#include <array>
+#include <functional>
+
+class ComponentService;
 class QCheckBox;
 class QComboBox;
 class QHideEvent;
 class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
+class QProgressBar;
 class QPushButton;
 class QShowEvent;
 class QSpinBox;
@@ -19,14 +25,16 @@ class QTabWidget;
 class QTimer;
 class SettingsStore;
 
-// Simple form over the stored settings, grouped by the section/key layout
-// they use in the SQLite settings table, plus a read-only log viewer.
+// Settings tabs: General (stored settings), Components (on-demand runtime
+// component downloads), and Logs (read-only log viewer).
 class SettingsPage final : public QWidget
 {
     Q_OBJECT
 
 public:
-    SettingsPage(SettingsStore& settingsStore, const Config& initialConfig, QWidget* parent = nullptr);
+    SettingsPage(SettingsStore& settingsStore, const Config& initialConfig,
+                 ComponentService& componentService, std::function<int()> chatTileCountProvider,
+                 std::function<void()> releaseChatResources, QWidget* parent = nullptr);
 
     void reload();
 
@@ -43,6 +51,21 @@ private:
     void save();
     void showNotice(const QString& message, bool error);
 
+    struct ComponentWidgets
+    {
+        QLabel* summary = nullptr;
+        QLabel* message = nullptr;
+        QProgressBar* progress = nullptr;
+        QPushButton* install = nullptr;
+        QPushButton* check = nullptr;
+        QPushButton* cancel = nullptr;
+        QPushButton* remove = nullptr;
+    };
+    void updateComponent(ComponentKind kind);
+    void refreshComponents();
+    void removeComponent(ComponentKind kind);
+    void showComponentNotice(const QString& message, bool error);
+
     void rebuildLogFileList();
     void refreshLog();
     void updateLogTimer();
@@ -51,6 +74,10 @@ private:
     bool atLogBottom() const;
 
     SettingsStore& m_store;
+    ComponentService& m_componentService;
+    Config m_config;
+    std::function<int()> m_chatTileCount;
+    std::function<void()> m_releaseChatResources;
 
     QSpinBox* m_columns = nullptr;
     QSpinBox* m_sidebarWidth = nullptr;
@@ -63,6 +90,7 @@ private:
     QSpinBox* m_statusInterval = nullptr;
     QLineEdit* m_ytdlpPath = nullptr;
     QLineEdit* m_ffmpegPath = nullptr;
+    QLineEdit* m_webviewRuntimePath = nullptr;
     QLineEdit* m_defaultQuality = nullptr;
     QSpinBox* m_staleUrlMinutes = nullptr;
     QComboBox* m_dvrMode = nullptr;
@@ -75,6 +103,8 @@ private:
     QLabel* m_notice = nullptr;
 
     QTabWidget* m_tabs = nullptr;
+    QLabel* m_componentsNotice = nullptr;
+    std::array<ComponentWidgets, 3> m_componentWidgets;
     QWidget* m_logsTab = nullptr;
     QComboBox* m_logFile = nullptr;
     QCheckBox* m_followLog = nullptr;

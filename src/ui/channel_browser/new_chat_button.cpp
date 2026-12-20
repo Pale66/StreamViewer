@@ -55,7 +55,8 @@ NewChatButton::NewChatButton(QWidget* parent)
         "QToolButton { background: #262a31; color: #e6e8ec; border: 1px solid #3a404c;"
         " border-radius: 4px; padding: 4px 12px; font-weight: bold; }"
         "QToolButton:hover { background: #2f3440; border-color: #3d7eff; }"
-        "QToolButton:pressed { background: #3d7eff; border-color: #3d7eff; }"));
+        "QToolButton:pressed { background: #3d7eff; border-color: #3d7eff; }"
+        "QToolButton:disabled { background: #1c1f25; color: #6b7280; border-color: #2a2e36; }"));
 }
 
 void NewChatButton::mousePressEvent(QMouseEvent* event)

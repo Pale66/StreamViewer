@@ -9,16 +9,23 @@
 
 class QWidget;
 
-// Owns the bundled WebView2 environment and one ephemeral browser profile per
-// application run. All chat WebViews share this runtime. The WebView2 COM
-// interfaces stay behind PIMPL so UI headers never include the SDK.
+// Owns the WebView2 environment and one ephemeral browser profile per
+// application run. All chat WebViews share this runtime. The runtime folder is
+// resolved through a provider so installing or removing the app-managed
+// runtime takes effect without restarting. The WebView2 COM interfaces stay
+// behind PIMPL so UI headers never include the SDK.
 class WebView2Runtime final : public QObject
 {
     Q_OBJECT
 
 public:
-    explicit WebView2Runtime(QObject* parent = nullptr);
+    explicit WebView2Runtime(std::function<QString()> runtimeFolderProvider,
+                             QObject* parent = nullptr);
     ~WebView2Runtime() override;
+
+    // True when the provider currently points at a runtime folder containing
+    // msedgewebview2.exe.
+    bool isAvailable() const;
 
     // Creates a live chat WebView. The runtime starts the environment lazily
     // on the first view. The caller owns the returned view and must close or
@@ -29,6 +36,8 @@ public:
     // Closes every remaining view, releases the WebView2 environment, and
     // waits briefly for the browser process to exit. The ephemeral profile is
     // kept so a later chat tile can restart the runtime with the same profile.
+    // A later startup resolves the runtime folder provider again and clears a
+    // previous startup failure.
     void releaseEnvironment();
 
     // Deterministically closes every view, releases the environment, removes

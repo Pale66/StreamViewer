@@ -45,12 +45,22 @@ QString previewResolutionUrl(const Channel& channel)
 PreviewService::PreviewService(ProcessRunner& runner, const PlatformRegistry& registry,
                                QNetworkAccessManager& network, QString ytdlpPath, QString ffmpegPath,
                                QString cookiesFile, QObject* parent)
+    : PreviewService(runner, registry, network, [path = std::move(ytdlpPath)]() { return path; },
+                     [path = std::move(ffmpegPath)]() { return path; }, std::move(cookiesFile), parent)
+{
+}
+
+PreviewService::PreviewService(ProcessRunner& runner, const PlatformRegistry& registry,
+                               QNetworkAccessManager& network,
+                               std::function<QString()> ytdlpPathProvider,
+                               std::function<QString()> ffmpegPathProvider, QString cookiesFile,
+                               QObject* parent)
     : QObject(parent)
     , m_runner(runner)
     , m_registry(registry)
     , m_network(network)
-    , m_ytdlpPath(std::move(ytdlpPath))
-    , m_ffmpegPath(std::move(ffmpegPath))
+    , m_ytdlpPath(std::move(ytdlpPathProvider))
+    , m_ffmpegPath(std::move(ffmpegPathProvider))
     , m_cookiesFile(std::move(cookiesFile))
 {
     connect(&m_runner, &ProcessRunner::finished, this,
@@ -342,6 +352,17 @@ void PreviewService::startForEntry(Entry& entry)
 
 void PreviewService::startResolve(Entry& entry)
 {
+    const QString ytdlpPath = m_ytdlpPath ? m_ytdlpPath().trimmed() : QString();
+    if (ytdlpPath.isEmpty() || !QFileInfo::exists(ytdlpPath)) {
+        qWarning("Preview resolution for channel %lld skipped: %s",
+                 static_cast<long long>(entry.channel.id),
+                 ytdlpPath.isEmpty()
+                     ? "yt-dlp is not installed yet; install it in Settings > Components."
+                     : qPrintable(QStringLiteral("yt-dlp was not found at %1.").arg(ytdlpPath)));
+        failEntry(entry);
+        return;
+    }
+
     QStringList arguments;
     arguments << QStringLiteral("--no-config") << QStringLiteral("--no-warnings")
               << QStringLiteral("--no-playlist") << QStringLiteral("--no-progress")
@@ -352,7 +373,7 @@ void PreviewService::startResolve(Entry& entry)
     }
     arguments << previewResolutionUrl(entry.channel);
 
-    entry.jobId = m_runner.run(m_ytdlpPath, arguments, 45000);
+    entry.jobId = m_runner.run(ytdlpPath, arguments, 45000);
 }
 
 void PreviewService::startThumbnail(Entry& entry)
@@ -396,6 +417,17 @@ void PreviewService::startThumbnail(Entry& entry)
 
 void PreviewService::startFrameCapture(Entry& entry)
 {
+    const QString ffmpegPath = m_ffmpegPath ? m_ffmpegPath().trimmed() : QString();
+    if (ffmpegPath.isEmpty() || !QFileInfo::exists(ffmpegPath)) {
+        qWarning("Preview frame capture for channel %lld skipped: %s",
+                 static_cast<long long>(entry.channel.id),
+                 ffmpegPath.isEmpty()
+                     ? "FFmpeg is not installed yet; install it in Settings > Components."
+                     : qPrintable(QStringLiteral("FFmpeg was not found at %1.").arg(ffmpegPath)));
+        failEntry(entry);
+        return;
+    }
+
     QStringList arguments;
     arguments << QStringLiteral("-hide_banner") << QStringLiteral("-loglevel") << QStringLiteral("error")
               << QStringLiteral("-nostdin")
@@ -408,7 +440,7 @@ void PreviewService::startFrameCapture(Entry& entry)
               << QStringLiteral("-vcodec") << QStringLiteral("png")
               << QStringLiteral("pipe:1");
 
-    entry.jobId = m_runner.run(m_ffmpegPath, arguments, 15000);
+    entry.jobId = m_runner.run(ffmpegPath, arguments, 15000);
 }
 
 void PreviewService::cancelEntry(Entry& entry)
