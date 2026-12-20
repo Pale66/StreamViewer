@@ -39,7 +39,7 @@ struct ComponentState
 
 // Resolves official upstream releases, downloads and verifies them, extracts
 // with the Windows inbox tools, and activates versioned components under
-// %LOCALAPPDATA%\StreamViewer\components\<component>\<version>.
+// <application directory>\Third party\<component>\<version>.
 class ComponentService final : public QObject
 {
     Q_OBJECT

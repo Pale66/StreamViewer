@@ -292,9 +292,9 @@ bool isNewerComponentVersion(const QString& candidate, const QString& installed)
     return compareComponentVersions(candidate.trimmed(), installed.trimmed()) > 0;
 }
 
-QString managedComponentsRoot(const QString& appDataDir)
+QString managedComponentsRoot(const QString& parentDirectory)
 {
-    return QDir(appDataDir).filePath(QStringLiteral("components"));
+    return QDir(parentDirectory).filePath(QStringLiteral("components"));
 }
 
 QString managedComponentDir(const QString& root, ComponentKind kind)

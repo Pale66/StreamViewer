@@ -89,7 +89,7 @@ public:
     QString dvrRoot() const;
 
     // Resolved tool paths: explicit settings override first, then the
-    // application-managed component under %LOCALAPPDATA%\StreamViewer\components,
+    // application-managed component under <application directory>\Third party,
     // otherwise an empty string when the component is missing.
     QString ytdlpPath() const;
     QString ffmpegPath() const;

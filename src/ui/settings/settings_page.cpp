@@ -337,7 +337,8 @@ SettingsPage::SettingsPage(SettingsStore& settingsStore, const Config& initialCo
     auto* componentsHint = new QLabel(QStringLiteral(
         "Missing yt-dlp and FFmpeg are installed automatically at startup. Updates and the "
         "optional WebView2 runtime are installed only when you ask. Downloads come from the "
-        "official upstream releases and progress is shown below."),
+        "official upstream releases into the Third party folder next to StreamViewer.exe, and "
+        "progress is shown below."),
         componentsTab);
     componentsHint->setWordWrap(true);
     componentsHint->setStyleSheet(QStringLiteral("color: #8f96a3;"));

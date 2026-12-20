@@ -290,6 +290,8 @@ void ComponentsTest::componentServiceReportsAndRemoves()
     QNetworkAccessManager network;
     ProcessRunner runner;
     ComponentService service(root, network, runner);
+    QVERIFY2(QDir(root).exists(), qPrintable(root));
+    QVERIFY2(QDir(service.root()).exists(), qPrintable(service.root()));
 
     const ComponentState initial = service.state(ComponentKind::YtDlp);
     QVERIFY(initial.installed());

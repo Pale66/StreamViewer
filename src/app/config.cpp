@@ -73,7 +73,7 @@ QString Config::databasePath()
 
 QString Config::componentsRoot()
 {
-    return managedComponentsRoot(appDataDir());
+    return QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("Third party"));
 }
 
 QString Config::legacyPath()

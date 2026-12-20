@@ -7,7 +7,7 @@
 #include <optional>
 
 // Runtime components installed on demand under
-// %LOCALAPPDATA%\StreamViewer\components\<component>\<version>.
+// <application directory>\Third party\<component>\<version>.
 enum class ComponentKind {
     YtDlp,
     Ffmpeg,
@@ -43,7 +43,9 @@ bool isNewerComponentVersion(const QString& candidate, const QString& installed)
 // Component store layout helpers. All component kinds use the same layout:
 //   <root>/<component>/<version>/<files>
 //   <root>/<component>/current           (contains the active version)
-QString managedComponentsRoot(const QString& appDataDir);
+// Returns <parentDirectory>/components. Kept generic for callers and tests that
+// build a component store under an arbitrary root.
+QString managedComponentsRoot(const QString& parentDirectory);
 QString managedComponentDir(const QString& root, ComponentKind kind);
 QString managedVersionDir(const QString& root, ComponentKind kind, const QString& version);
 QString componentVersionDirectoryName(const QString& version);

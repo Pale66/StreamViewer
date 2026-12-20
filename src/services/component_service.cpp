@@ -774,6 +774,12 @@ ComponentService::ComponentService(QString root, QNetworkAccessManager& network,
     m_impl->network = &network;
     m_impl->runner = &runner;
 
+    if (!m_impl->root.isEmpty() && !QDir().mkpath(m_impl->root)) {
+        qWarning("Could not create the component folder %s. Component installation may fail "
+                 "until the application folder is writable.",
+                 qPrintable(m_impl->root));
+    }
+
     for (ComponentKind kind : {ComponentKind::YtDlp, ComponentKind::Ffmpeg, ComponentKind::WebView2}) {
         Impl::Entry& item = m_impl->entry(kind);
         const QString installed = installedComponentVersion(m_impl->root, kind);

@@ -397,27 +397,24 @@ void ConfigTest::rejectsClosedDatabase()
 
 void ConfigTest::resolvesExecutablePaths()
 {
-    QTemporaryDir localAppData;
-    QVERIFY(localAppData.isValid());
-    const QByteArray previous = qgetenv("LOCALAPPDATA");
-    const bool hadPrevious = qEnvironmentVariableIsSet("LOCALAPPDATA");
-    qputenv("LOCALAPPDATA", localAppData.path().toUtf8());
-    struct RestoreEnvironment
+    const QString root = QDir(QCoreApplication::applicationDirPath())
+                             .filePath(QStringLiteral("Third party"));
+    QCOMPARE(Config::componentsRoot(), root);
+    QVERIFY(root.endsWith(QStringLiteral("/Third party")) || root.endsWith(QStringLiteral("\\Third party")));
+
+    struct Cleanup
     {
-        QByteArray previous;
-        bool hadPrevious = false;
-        ~RestoreEnvironment()
+        QString root;
+        ~Cleanup()
         {
-            if (hadPrevious) {
-                qputenv("LOCALAPPDATA", previous);
-            } else {
-                qunsetenv("LOCALAPPDATA");
+            for (ComponentKind kind : {ComponentKind::YtDlp, ComponentKind::Ffmpeg, ComponentKind::WebView2}) {
+                removeComponent(root, kind);
             }
         }
-    } restore{previous, hadPrevious};
-
-    const QString root = Config::componentsRoot();
-    QCOMPARE(root, managedComponentsRoot(QDir(localAppData.path()).filePath(QStringLiteral("StreamViewer"))));
+    } cleanup{root};
+    for (ComponentKind kind : {ComponentKind::YtDlp, ComponentKind::Ffmpeg, ComponentKind::WebView2}) {
+        removeComponent(root, kind);
+    }
 
     Config config;
     QVERIFY(config.ytdlpPath().isEmpty());
@@ -491,7 +488,8 @@ void ConfigTest::pathsPointAtAppData()
     QVERIFY(!appData.isEmpty());
     QCOMPARE(Config::logsDir(), QDir(appData).filePath(QStringLiteral("logs")));
     QCOMPARE(Config::databasePath(), QDir(appData).filePath(QStringLiteral("channels.db")));
-    QCOMPARE(Config::componentsRoot(), managedComponentsRoot(appData));
+    QCOMPARE(Config::componentsRoot(),
+             QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("Third party")));
     QVERIFY(Config::legacyPath().endsWith(QStringLiteral("config.ini")));
 }
 
