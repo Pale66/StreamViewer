@@ -9,6 +9,8 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDesktopServices>
+#include <QDir>
+#include <QFileInfo>
 #include <QFontDatabase>
 #include <QFormLayout>
 #include <QFrame>
@@ -94,6 +96,14 @@ QString componentOverridePath(const Config& config, ComponentKind kind)
 size_t componentIndex(ComponentKind kind)
 {
     return static_cast<size_t>(kind);
+}
+
+bool overrideAvailable(const QString& overridePath, ComponentKind kind)
+{
+    if (kind == ComponentKind::WebView2) {
+        return QFileInfo(QDir(overridePath).filePath(componentExpectedExecutable(kind))).isFile();
+    }
+    return QFileInfo(overridePath).isFile();
 }
 
 } // namespace
@@ -236,15 +246,17 @@ SettingsPage::SettingsPage(SettingsStore& settingsStore, const Config& initialCo
     // [media]
     QFormLayout* mediaForm = addSection(sections, QStringLiteral("[media]"));
     m_ytdlpPath = new QLineEdit();
-    m_ytdlpPath->setPlaceholderText(QStringLiteral("Use the app-managed component when empty"));
+    m_ytdlpPath->setPlaceholderText(QStringLiteral("Use the app-managed component or PATH when empty"));
     addField(mediaForm, QStringLiteral("ytdlp_path"), m_ytdlpPath,
              QStringLiteral("Override for yt-dlp.exe. Empty uses the app-managed component "
-                            "installed from the Components tab."));
+                            "installed from the Components tab, or a yt-dlp executable found "
+                            "in PATH."));
     m_ffmpegPath = new QLineEdit();
-    m_ffmpegPath->setPlaceholderText(QStringLiteral("Use the app-managed component when empty"));
+    m_ffmpegPath->setPlaceholderText(QStringLiteral("Use the app-managed component or PATH when empty"));
     addField(mediaForm, QStringLiteral("ffmpeg_path"), m_ffmpegPath,
              QStringLiteral("Override for ffmpeg.exe. Empty uses the app-managed component "
-                            "installed from the Components tab."));
+                            "installed from the Components tab, or an ffmpeg executable found "
+                            "in PATH."));
 
     // [webview]
     QFormLayout* webviewForm = addSection(sections, QStringLiteral("[webview]"));
@@ -338,11 +350,12 @@ SettingsPage::SettingsPage(SettingsStore& settingsStore, const Config& initialCo
     componentsLayout->setSpacing(8);
 
     auto* componentsHint = new QLabel(QStringLiteral(
-        "Missing yt-dlp and FFmpeg are installed automatically at startup. Updates and the "
-        "optional app-managed WebView2 runtime are installed only when you ask; a system "
-        "WebView2 runtime already satisfies chat tiles without a download. Downloads come from "
-        "the official upstream releases into the Third party folder next to StreamTile.exe, and "
-        "progress is shown below."),
+        "Missing yt-dlp and FFmpeg are installed automatically at startup unless an override is "
+        "set or they already exist in PATH or the app-managed folder. Updates and the optional "
+        "app-managed WebView2 runtime are installed only when you ask; a system WebView2 runtime "
+        "already satisfies chat tiles without a download. Downloads come from the official "
+        "upstream releases into the Third party folder next to StreamTile.exe, and progress is "
+        "shown below."),
         componentsTab);
     componentsHint->setWordWrap(true);
     componentsHint->setStyleSheet(QStringLiteral("color: #8f96a3;"));
@@ -773,10 +786,20 @@ void SettingsPage::updateComponent(ComponentKind kind)
     const bool busy = state.busy();
     const QString systemWebViewVersion
         = kind == ComponentKind::WebView2 ? installedSystemWebView2Version() : QString();
+    const QString pathExecutable
+        = !hasOverride && !state.installed() && kind != ComponentKind::WebView2
+              ? (kind == ComponentKind::YtDlp ? m_config.ytdlpPath() : m_config.ffmpegPath())
+              : QString();
 
+    bool satisfied = false;
     QString summary;
     if (hasOverride) {
-        summary = QStringLiteral("Custom path: %1").arg(overridePath);
+        if (overrideAvailable(overridePath, kind)) {
+            satisfied = true;
+            summary = QStringLiteral("Dependency satisfied: custom path %1.").arg(overridePath);
+        } else {
+            summary = QStringLiteral("Not satisfied: custom path %1 was not found.").arg(overridePath);
+        }
         if (state.installed()) {
             summary += QStringLiteral("  ·  app-managed %1 installed (ignored while the override is set)")
                            .arg(state.installedVersion);
@@ -789,6 +812,7 @@ void SettingsPage::updateComponent(ComponentKind kind)
                            .arg(systemWebViewVersion);
         }
     } else if (kind == ComponentKind::WebView2 && !systemWebViewVersion.isEmpty()) {
+        satisfied = true;
         summary = QStringLiteral("Dependency satisfied: using the system WebView2 runtime %1 - no "
                                  "download needed.")
                       .arg(systemWebViewVersion);
@@ -798,13 +822,25 @@ void SettingsPage::updateComponent(ComponentKind kind)
                            .arg(state.installedVersion);
         }
     } else if (state.installed()) {
-        summary = QStringLiteral("Installed version: %1").arg(state.installedVersion);
+        satisfied = true;
+        summary = QStringLiteral("Dependency satisfied: app-managed %1 version %2 installed.")
+                      .arg(name, state.installedVersion);
+    } else if (!pathExecutable.isEmpty()) {
+        satisfied = true;
+        summary = QStringLiteral("Dependency satisfied: using %1 found in PATH: %2 - no download "
+                                 "needed.")
+                      .arg(name, QDir::toNativeSeparators(pathExecutable));
     } else if (kind == ComponentKind::WebView2) {
-        summary = QStringLiteral("Not installed - chat tiles are disabled.");
+        summary = QStringLiteral("Not satisfied: no WebView2 runtime installed - chat tiles are "
+                                 "disabled.");
     } else {
-        summary = QStringLiteral("Not installed.");
+        summary = QStringLiteral("Not satisfied: not installed and no %1 executable found in PATH.")
+                      .arg(name);
     }
     widgets.summary->setText(summary);
+    widgets.summary->setStyleSheet(
+        QStringLiteral("color: %1; font-weight: 600;")
+            .arg(satisfied ? QStringLiteral("#37d67a") : QStringLiteral("#ff6b6b")));
 
     QString message = state.message;
     if (state.phase == ComponentInstallPhase::Downloading) {
@@ -857,6 +893,10 @@ void SettingsPage::updateComponent(ComponentKind kind)
                                     "Installing the app-managed Fixed Version copy is optional and "
                                     "pins a version.")
                          .arg(systemWebViewVersion);
+    } else if (!pathExecutable.isEmpty()) {
+        installTip = QStringLiteral("%1 was found in PATH (%2) and already satisfies the dependency. "
+                                    "Installing the app-managed copy is optional and pins a version.")
+                         .arg(name, QDir::toNativeSeparators(pathExecutable));
     } else {
         installTip = QStringLiteral("Download and install the latest %1 from its official upstream "
                                     "release.")

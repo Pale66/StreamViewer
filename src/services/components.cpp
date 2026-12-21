@@ -372,6 +372,36 @@ QString installedRuntimeFolder(const QString& root)
     return managedVersionDir(root, ComponentKind::WebView2, version);
 }
 
+QString componentExecutableInPaths(ComponentKind kind, const QStringList& searchPaths)
+{
+    if (kind == ComponentKind::WebView2) {
+        return {};
+    }
+    const QString executableName = componentExpectedExecutable(kind);
+    for (const QString& rawDirectory : searchPaths) {
+        QString directory = rawDirectory.trimmed();
+        if (directory.size() >= 2 && directory.startsWith(QLatin1Char('"'))
+            && directory.endsWith(QLatin1Char('"'))) {
+            directory = directory.mid(1, directory.size() - 2).trimmed();
+        }
+        if (directory.isEmpty()) {
+            continue;
+        }
+        const QString candidate = QDir(directory).filePath(executableName);
+        const QFileInfo info(candidate);
+        if (info.isFile()) {
+            return QDir::cleanPath(info.absoluteFilePath());
+        }
+    }
+    return {};
+}
+
+QString componentExecutableInPath(ComponentKind kind)
+{
+    const QString path = qEnvironmentVariable("PATH");
+    return componentExecutableInPaths(kind, path.split(QDir::listSeparator(), Qt::SkipEmptyParts));
+}
+
 bool activateComponent(const QString& root, ComponentKind kind, const QString& version,
                        const QString& stagedDir, QString* error)
 {

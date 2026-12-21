@@ -201,7 +201,11 @@ QString Config::ytdlpPath() const
     if (!overridePath.isEmpty()) {
         return overridePath;
     }
-    return installedComponentExecutable(componentsRoot(), ComponentKind::YtDlp);
+    const QString managedPath = installedComponentExecutable(componentsRoot(), ComponentKind::YtDlp);
+    if (!managedPath.isEmpty()) {
+        return managedPath;
+    }
+    return componentExecutableInPath(ComponentKind::YtDlp);
 }
 
 QString Config::ffmpegPath() const
@@ -210,7 +214,11 @@ QString Config::ffmpegPath() const
     if (!overridePath.isEmpty()) {
         return overridePath;
     }
-    return installedComponentExecutable(componentsRoot(), ComponentKind::Ffmpeg);
+    const QString managedPath = installedComponentExecutable(componentsRoot(), ComponentKind::Ffmpeg);
+    if (!managedPath.isEmpty()) {
+        return managedPath;
+    }
+    return componentExecutableInPath(ComponentKind::Ffmpeg);
 }
 
 QString Config::webviewRuntimeOverride() const

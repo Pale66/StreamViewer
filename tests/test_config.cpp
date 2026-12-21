@@ -402,19 +402,41 @@ void ConfigTest::resolvesExecutablePaths()
     QCOMPARE(Config::componentsRoot(), root);
     QVERIFY(root.endsWith(QStringLiteral("/Third party")) || root.endsWith(QStringLiteral("\\Third party")));
 
+    QTemporaryDir pathDirectory;
+    QVERIFY(pathDirectory.isValid());
+    const QString emptyPathDirectory = pathDirectory.filePath(QStringLiteral("empty"));
+    const QString toolPathDirectory = pathDirectory.filePath(QStringLiteral("tools"));
+    QVERIFY(QDir().mkpath(emptyPathDirectory));
+    QVERIFY(QDir().mkpath(toolPathDirectory));
+    const auto writeExecutable = [](const QString& directory, const QString& fileName) {
+        QFile file(QDir(directory).filePath(fileName));
+        return file.open(QIODevice::WriteOnly) && file.write("stub") > 0;
+    };
+    QVERIFY(writeExecutable(toolPathDirectory, QStringLiteral("yt-dlp.exe")));
+    QVERIFY(writeExecutable(toolPathDirectory, QStringLiteral("ffmpeg.exe")));
+
+    const QByteArray originalPath = qgetenv("PATH");
     struct Cleanup
     {
         QString root;
+        QByteArray originalPath;
         ~Cleanup()
         {
             for (ComponentKind kind : {ComponentKind::YtDlp, ComponentKind::Ffmpeg, ComponentKind::WebView2}) {
                 removeComponent(root, kind);
             }
+            if (originalPath.isEmpty()) {
+                qunsetenv("PATH");
+            } else {
+                qputenv("PATH", originalPath);
+            }
         }
-    } cleanup{root};
+    } cleanup{root, originalPath};
     for (ComponentKind kind : {ComponentKind::YtDlp, ComponentKind::Ffmpeg, ComponentKind::WebView2}) {
         removeComponent(root, kind);
     }
+
+    qputenv("PATH", emptyPathDirectory.toLocal8Bit());
 
     Config config;
     QVERIFY(config.ytdlpPath().isEmpty());
@@ -424,6 +446,17 @@ void ConfigTest::resolvesExecutablePaths()
     QVERIFY(!config.hasYtdlpOverride());
     QVERIFY(!config.hasFfmpegOverride());
     QVERIFY(!config.hasWebViewRuntimeOverride());
+
+    // PATH is the last fallback when no override or app-managed copy exists.
+    qputenv("PATH", toolPathDirectory.toLocal8Bit());
+    const QString pathYtdlp
+        = QDir::cleanPath(QFileInfo(QDir(toolPathDirectory).filePath(QStringLiteral("yt-dlp.exe")))
+                              .absoluteFilePath());
+    const QString pathFfmpeg
+        = QDir::cleanPath(QFileInfo(QDir(toolPathDirectory).filePath(QStringLiteral("ffmpeg.exe")))
+                              .absoluteFilePath());
+    QCOMPARE(config.ytdlpPath(), pathYtdlp);
+    QCOMPARE(config.ffmpegPath(), pathFfmpeg);
 
     const auto installStub = [&](ComponentKind kind, const QString& version,
                                  const QString& executable) {
@@ -442,6 +475,7 @@ void ConfigTest::resolvesExecutablePaths()
     installStub(ComponentKind::WebView2, QStringLiteral("159.0.4402.72"),
                 QStringLiteral("msedgewebview2.exe"));
 
+    // The app-managed copy takes precedence over PATH.
     QCOMPARE(config.ytdlpPath(),
              QDir(managedVersionDir(root, ComponentKind::YtDlp, QStringLiteral("2026.12.12")))
                  .filePath(QStringLiteral("yt-dlp.exe")));
@@ -469,6 +503,21 @@ void ConfigTest::resolvesExecutablePaths()
     QCOMPARE(config.ytdlpPath(),
              QDir(managedVersionDir(root, ComponentKind::YtDlp, QStringLiteral("2026.12.12")))
                  .filePath(QStringLiteral("yt-dlp.exe")));
+
+    // Removing the app-managed copy falls back to PATH again.
+    QString error;
+    QVERIFY2(removeComponent(root, ComponentKind::YtDlp, &error), qPrintable(error));
+    QCOMPARE(config.ytdlpPath(), pathYtdlp);
+
+    // With neither app-managed copy nor PATH, the path stays empty.
+    config.media.ffmpegPath.clear();
+    QVERIFY(!config.hasFfmpegOverride());
+    config.webview.runtimePath.clear();
+    QVERIFY(!config.hasWebViewRuntimeOverride());
+    qputenv("PATH", emptyPathDirectory.toLocal8Bit());
+    QVERIFY(config.ytdlpPath().isEmpty());
+    QVERIFY2(removeComponent(root, ComponentKind::Ffmpeg, &error), qPrintable(error));
+    QVERIFY(config.ffmpegPath().isEmpty());
 }
 
 void ConfigTest::resolvesDvrSettings()

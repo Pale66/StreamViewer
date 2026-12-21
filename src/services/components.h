@@ -2,6 +2,7 @@
 
 #include <QByteArray>
 #include <QString>
+#include <QStringList>
 #include <QUrl>
 
 #include <optional>
@@ -56,6 +57,15 @@ QString componentCurrentMarker(const QString& root, ComponentKind kind);
 QString installedComponentVersion(const QString& root, ComponentKind kind);
 QString installedComponentExecutable(const QString& root, ComponentKind kind);
 QString installedRuntimeFolder(const QString& root);
+
+// Searches each directory for the component's expected executable
+// (yt-dlp.exe or ffmpeg.exe), ignoring empty entries and surrounding quotes
+// around PATH entries. Returns the executable path or an empty string when the
+// component is WebView2 or the executable is not found.
+QString componentExecutableInPaths(ComponentKind kind, const QStringList& searchPaths);
+
+// Searches the PATH environment variable for the component's executable.
+QString componentExecutableInPath(ComponentKind kind);
 
 // Validates stagedDir, moves it atomically into the version store, and swaps
 // the current marker. On failure the previously active version stays active.

@@ -90,12 +90,13 @@ bool Application::initialize(QString* error)
             });
 
     // Startup provisioning is background work: missing yt-dlp and FFmpeg are
-    // downloaded unless the user configured an explicit path override. WebView2
-    // is installed only by an explicit action in Settings.
-    if (!m_config.hasYtdlpOverride()) {
+    // downloaded unless an explicit path override is configured or the tool is
+    // already available from the app-managed copy or PATH. WebView2 is
+    // installed only by an explicit action in Settings.
+    if (m_config.ytdlpPath().isEmpty()) {
         m_componentService.install(ComponentKind::YtDlp);
     }
-    if (!m_config.hasFfmpegOverride()) {
+    if (m_config.ffmpegPath().isEmpty()) {
         m_componentService.install(ComponentKind::Ffmpeg);
     }
 

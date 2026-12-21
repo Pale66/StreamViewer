@@ -90,7 +90,7 @@ public:
 
     // Resolved tool paths: explicit settings override first, then the
     // application-managed component under <application directory>\Third party,
-    // otherwise an empty string when the component is missing.
+    // then an executable found in PATH. Empty when nothing is available.
     QString ytdlpPath() const;
     QString ffmpegPath() const;
     // Raw webview/runtime_path override, empty when unset.

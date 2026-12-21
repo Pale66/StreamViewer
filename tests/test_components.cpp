@@ -53,6 +53,7 @@ private slots:
     void comparesVersions();
     void sanitizesVersionDirectoryNames();
     void activatesReplacesAndRemovesComponents();
+    void resolvesExecutablesInPath();
     void computesFileSha256();
     void componentServiceReportsAndRemoves();
 };
@@ -258,6 +259,42 @@ void ComponentsTest::activatesReplacesAndRemovesComponents()
     QVERIFY(removeComponent(root, ComponentKind::YtDlp, &error));
     QVERIFY(error.isEmpty());
     QVERIFY(!installedComponentVersion(root, ComponentKind::WebView2).isEmpty());
+}
+
+void ComponentsTest::resolvesExecutablesInPath()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString firstDir = directory.filePath(QStringLiteral("first"));
+    const QString secondDir = directory.filePath(QStringLiteral("second"));
+    QVERIFY(QDir().mkpath(firstDir));
+    QVERIFY(QDir().mkpath(secondDir));
+
+    const auto writeStub = [](const QString& dir, const QString& name) {
+        QFile file(QDir(dir).filePath(name));
+        return file.open(QIODevice::WriteOnly) && file.write("stub") > 0;
+    };
+    QVERIFY(writeStub(secondDir, QStringLiteral("yt-dlp.exe")));
+    QVERIFY(writeStub(secondDir, QStringLiteral("ffmpeg.exe")));
+
+    const QString expectedYtdlp
+        = QDir::cleanPath(QFileInfo(QDir(secondDir).filePath(QStringLiteral("yt-dlp.exe")))
+                              .absoluteFilePath());
+    const QString expectedFfmpeg
+        = QDir::cleanPath(QFileInfo(QDir(secondDir).filePath(QStringLiteral("ffmpeg.exe")))
+                              .absoluteFilePath());
+    const QStringList searchPaths = {QStringLiteral(" "), firstDir, secondDir};
+    QCOMPARE(componentExecutableInPaths(ComponentKind::YtDlp, searchPaths), expectedYtdlp);
+    QCOMPARE(componentExecutableInPaths(ComponentKind::Ffmpeg, searchPaths), expectedFfmpeg);
+
+    // PATH directories are commonly wrapped in quotes on Windows.
+    QCOMPARE(componentExecutableInPaths(ComponentKind::YtDlp,
+                                        {QStringLiteral("\"%1\"").arg(firstDir), secondDir}),
+             expectedYtdlp);
+
+    // WebView2 is never resolved from PATH and missing tools stay empty.
+    QVERIFY(componentExecutableInPaths(ComponentKind::WebView2, {secondDir}).isEmpty());
+    QVERIFY(componentExecutableInPaths(ComponentKind::YtDlp, {firstDir}).isEmpty());
 }
 
 void ComponentsTest::computesFileSha256()
